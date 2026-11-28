@@ -1,5 +1,5 @@
 import {mapFor,objectives} from '../data/mapGraph.ts';
-import {owned,border,canAttack,moveBounds,validTris} from '../engine/RisikoRulesEngine.ts';
+import {owned,border,canAttack,moveBounds,validTris,armyCap} from '../engine/RisikoRulesEngine.ts';
 import {conquestOdds,diceDistribution} from './BotAI.ts';
 import type {BotMood} from './BotAI.ts';
 import {botPolicy} from './policy.ts';
@@ -90,7 +90,7 @@ export function strategicCommand(v:GameView,level:Difficulty,rng:()=>number,mood
  const p=botPolicy(v.players[v.active].botPolicy),own=owned(v,v.active);
  if(v.phase==='TRIS_EXCHANGE'){
   const combos=validTris(v,v.active,v.players[v.active].cards??[]).sort((a,b)=>b.value-a.value);
-  if(combos.length&&v.players[v.active].totalArmies+v.reinforcements<130)return {type:'EXCHANGE',cards:combos[0].cards};
+  if(combos.length&&v.players[v.active].totalArmies+v.reinforcements<armyCap(v))return {type:'EXCHANGE',cards:combos[0].cards};
   return {type:'NEXT'};
  }
  if(v.phase==='REINFORCEMENT'&&v.reinforcements===0)return {type:'NEXT'};

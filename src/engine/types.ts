@@ -43,6 +43,8 @@ export type GameEvent = {
 };
 export type GameState = {
 version: 1|2;
+  /** false: no 130-army ceiling for this match. Absent in older saves: standard limit. */
+  armyLimit?: boolean;
   recordResults?:boolean;
   tutorialStep?: number;
   initialSeed?: number;
@@ -116,6 +118,8 @@ export type GameConfig = {
   countdownMinutes?: number;
   botSpeed?: number;
   antarctica?: boolean;
+  /** false removes the 130-army ceiling. Absent means the standard limit. */
+  armyLimit?: boolean;
   players: number;
   name: string;
   difficulties: (Difficulty | 'casuale')[];

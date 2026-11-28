@@ -1,7 +1,7 @@
 import {budgetExpired} from './Budget.ts';
 import {forcingAttacks,defensiveCommitments,criticalGarrison,hostileNeighbors} from './Tactics.ts';
 import {mapFor,objectives} from '../data/mapGraph.ts';
-import {owned,border,canAttack,moveBounds,validTris,reinforcement,total} from '../engine/RisikoRulesEngine.ts';
+import {owned,border,canAttack,moveBounds,validTris,reinforcement,total,armyCap} from '../engine/RisikoRulesEngine.ts';
 import {conquestOdds,diceDistribution,inferObjectiveWeights} from './BotAI.ts';
 import type {BotMood} from './BotAI.ts';
 import {strategicCommand as legacyCommand,conquestEstimate} from './LegacyStrategy.ts';
@@ -248,8 +248,8 @@ function replies(v:GameView,actor:number,rng:()=>number,weights:number[][],depth
   const policy=botPolicy(v.players[id].botPolicy);
   const fronts=owned(v,id).filter(t=>border(v,t));
   if(!fronts.length)continue;
-  // Reinforce a promising front, respecting the public 130-army ceiling.
-  const income=Math.min(130-summary(v).armies[id],summary(v).income[id]+trade);
+  // Reinforce a promising front, respecting the public army ceiling.
+  const income=Math.min(armyCap(v)-summary(v).armies[id],summary(v).income[id]+trade);
   const target=fronts.map(from=>({from,score:Math.max(...enemies(v,from).map(to=>gain(v,to,policy)*conquestOdds(v.board[from].armies+income,v.board[to].armies)))})).sort((a,b)=>b.score-a.score||a.from-b.from)[0].from;
   v.board[target].armies+=income;refresh(v);
   if(v.round<=policy.graceRounds)continue;
@@ -320,7 +320,7 @@ export function strategicCommand(v:GameView,level:Difficulty,rng:()=>number,mood
  const p=botPolicy(v.players[v.active].botPolicy);
  if(v.phase==='TRIS_EXCHANGE'){
   const combos=validTris(v,v.active,v.players[v.active].cards??[]).sort((a,b)=>b.value-a.value);
-  return combos.length&&total(v,v.active)+v.reinforcements<130?{type:'EXCHANGE',cards:combos[0].cards}:{type:'NEXT'};
+  return combos.length&&total(v,v.active)+v.reinforcements<armyCap(v)?{type:'EXCHANGE',cards:combos[0].cards}:{type:'NEXT'};
  }
  if(v.phase==='SETUP_PLACEMENT'||v.phase==='REINFORCEMENT'){
   const count=v.phase==='SETUP_PLACEMENT'?Math.min(v.setupBatch,v.players[v.active].setupRemaining):v.reinforcements;

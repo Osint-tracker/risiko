@@ -16,7 +16,7 @@ export type Transition = {
   speed: number;
 };
 // Only public data or the viewer's own cards enter this transport.
-export function makeTransition(before: GameState, after: GameState, speed = 1, viewer = 0, filter = 'all'): Transition | null {
+export function makeTransition(before: GameState, after: GameState, speed = 1, viewer = 0, filter = 'all', logTail?: number): Transition | null {
   if (before.id !== after.id || before.revision === after.revision) return null;
   if(!before.players[before.active].human && filter==='summary')return null;
   if(!before.players[before.active].human && speed===0 && filter==='all')speed=4;
@@ -51,7 +51,7 @@ export function makeTransition(before: GameState, after: GameState, speed = 1, v
     const same=e.kind==='place'?merged.find(x=>x.kind==='place'&&x.player===e.player&&x.to===e.to):undefined;
     if(same?.kind==='place'&&e.kind==='place')same.count+=e.count;else merged.push(e);
   }
-  return merged.length ? {id: `${after.id}:${after.revision}`, before: project(before, viewer), after: project(after, viewer), effects: merged, speed} : null;
+  return merged.length ? {id: `${after.id}:${after.revision}`, before: project(before, viewer, logTail), after: project(after, viewer, logTail), effects: merged, speed} : null;
 }
 export function sequenceScale(t: Transition) {
   const total=t.effects.reduce((sum,e)=>sum+effectDuration(e,t.speed),0);

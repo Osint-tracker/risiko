@@ -1,11 +1,14 @@
 import {objectivePoints} from '../data/mapGraph.ts';
 import {summarizeBots} from './TurnSummary.ts';
+import {narrateBots} from './Narration.ts';
+import {reinforcementPlan, rankAttacks, strategicCommand} from '../ai/Strategy.ts';
+import {mapFor} from '../data/mapGraph.ts';
 import {withDecisionBudget} from '../ai/Budget.ts';
 import {tutorialGame,tutorialComplete,tutorialSteps} from './Tutorial.ts';
 import {PrivacyGate} from './Privacy.ts';
 import {scenarioGame} from '../services/Scenarios.ts';
 import {makeBackup,parseBackup} from '../services/Backup.ts';
-import {createGame, applyCommand, advanceClock, owned, project, random, assertState} from './RisikoRulesEngine.ts';
+import {createGame, applyCommand, advanceClock, owned, project, random, assertState, RuleError, validTris} from './RisikoRulesEngine.ts';
 import {humanDecision, decisionDelay} from '../ai/HumanBot.ts';
 import {makeTransition, PresentationGate} from './presentation.ts';
 import {StorageService} from '../services/StorageService.ts';
@@ -15,15 +18,17 @@ const storage = new StorageService();
 const gate = new PresentationGate();
 const privacy=new PrivacyGate();
 let tutorialDone=false;
-let botBoundary:GameState|null=null,turnSummary:string[]|null=null;
+let botBoundary:GameState|null=null,turnSummary:{lines:string[];voice:string[]}|null=null;
+/** The interface shows at most the latest 250 events; bots keep reading the full log here. */
+const UI_LOG_TAIL=250;
 let animationFilter='all';
 let state: GameState | null = null, speed = 1, lastTick = performance.now(), dirtyClock = 0, clockUiMs = 0;
 let busy = Promise.resolve(), ticking = false, presentationEnabled = false;
 let publishedGameId = '', publishedCount = 0;
 let previousBot: {actor: number; command: Command} | null = null;
-let planned: {revision: number; actor: number; due: number; command: Command; context: BotContext; aiRng: number} | null = null;
+let planned: {revision: number; actor: number; due: number; command: Command; context?: BotContext; aiRng: number} | null = null;
 const post = (message: unknown) => ctx.postMessage(message);
-const publish = () => { if (!state)return;if(privacy.pending){const p=state.players[privacy.pending.player];post({type:'PRIVACY',player:p.id,name:p.name,color:p.color,token:privacy.pending.token});return;}post({type:'STATE',state:project(state,privacy.viewer)});if(turnSummary?.length)post({type:'TURN_SUMMARY',lines:turnSummary}); };
+const publish = () => { if (!state)return;if(privacy.pending){const p=state.players[privacy.pending.player];post({type:'PRIVACY',player:p.id,name:p.name,color:p.color,token:privacy.pending.token});return;}post({type:'STATE',state:project(state,privacy.viewer,UI_LOG_TAIL)});if(turnSummary)post({type:'TURN_SUMMARY',lines:turnSummary.lines,voice:turnSummary.voice}); };
 const localSave=()=>{if(state&&state.tutorialStep===undefined&&!privacy.hotseat(state))post({type:'LOCAL_SAVE',state});else post({type:'LOCAL_SAVE',state:null});};
 function clearPresentation() { gate.clear(); planned = null; lastTick = performance.now(); }
 async function commit(next: GameState, before?: GameState) {
@@ -32,22 +37,61 @@ async function commit(next: GameState, before?: GameState) {
   state = next;
   if(before&&before.active!==next.active){
     if(before.players[before.active].human&&!next.players[next.active].human)botBoundary=next;
-    if(!before.players[before.active].human&&next.players[next.active].human&&botBoundary){turnSummary=summarizeBots(botBoundary,next,next.active);if(!turnSummary.length)turnSummary=null;botBoundary=null;}
+    if(!before.players[before.active].human&&next.players[next.active].human&&botBoundary){const lines=summarizeBots(botBoundary,next,next.active);
+      // Comments ride along an existing summary: they never add a stop of their own (and none during setup).
+      const voice=lines.length&&next.phase!=='SETUP_PLACEMENT'?narrateBots(botBoundary,next,next.active):[];
+      turnSummary=lines.length?{lines,voice}:null;botBoundary=null;}
   }
   dirtyClock=0;clockUiMs=0;
-  privacy.changed(next);localSave();
+  privacy.changed(next);
+  // The local copy is an emergency fallback: refresh it at turn boundaries, pauses and the end,
+  // not after every die roll (IndexedDB already stores every action).
+  if(!before||before.active!==next.active||before.paused!==next.paused||next.phase==='GAME_OVER')localSave();
   if(privacy.pending){clearPresentation();publishedGameId=next.id;publishedCount=next.log.length;publish();return;}
   const start = publishedGameId === next.id ? publishedCount : 0;
   for (const event of next.log.slice(start)) post({type: event.type, event});
   publishedGameId = next.id;
   publishedCount = next.log.length;
   planned = null;
-  const transition = presentationEnabled && before ? makeTransition(before, next, speed, privacy.viewer, animationFilter) : null;
+  const transition = presentationEnabled && before ? makeTransition(before, next, speed, privacy.viewer, animationFilter, UI_LOG_TAIL) : null;
   if (transition) {
     gate.begin(transition.id, performance.now());
     lastTick = performance.now();
     post({type: 'TRANSITION', transition});
   } else publish();
+}
+/** A legal replacement for a rejected bot command: end the phase, or let the timeout complete the turn. */
+function botFallback(s: GameState, actor: number): GameState {
+  const options: Command[] = s.phase === 'SETUP_PLACEMENT' ? owned(s, actor).map(territory => ({type: 'PLACE', territory, count: 1}) as Command) : [{type: 'NEXT'}, {type: 'TIMEOUT'}];
+  for (const command of options) { try { return applyCommand(s, actor, command); } catch { /* try the next option */ } }
+  throw new RuleError('Il bot non trova una mossa valida.');
+}
+/** Optional advisor: what a Medium bot would do now, from the player's own public view. */
+function advice(s: GameState, viewer: number): string[] {
+  const v = project(s, viewer), map = mapFor(v), name = (id: number) => map.territories[id].name;
+  const odds = (n: number) => `${Math.round(n * 100)}%`;
+  const lines: string[] = [];
+  if (v.phase === 'TRIS_EXCHANGE') {
+    const best = validTris(v, viewer, v.players[viewer].cards ?? []).sort((a, b) => b.value - a.value)[0];
+    lines.push(best ? `Conviene cambiare il tris da ${best.value} carri prima dei rinforzi.` : 'Nessun tris disponibile: passa ai rinforzi.');
+  }
+  if (v.phase === 'TRIS_EXCHANGE' || v.phase === 'REINFORCEMENT' || v.phase === 'SETUP_PLACEMENT') {
+    const plan = withDecisionBudget('medio', () => reinforcementPlan(v, 'medio'));
+    const total = new Map<number, number>();for (const id of plan) total.set(id, (total.get(id) ?? 0) + 1);
+    const parts = [...total.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, n]) => `${name(id)} +${n}`);
+    if (parts.length) lines.push(`Rinforzi suggeriti: ${parts.join(', ')}.`);
+  }
+  if (v.phase === 'ATTACK') {
+    const top = withDecisionBudget('medio', () => rankAttacks(v)).filter(a => a.score > 0).slice(0, 3);
+    if (top.length) for (const a of top) lines.push(`${name(a.from)} → ${name(a.to)}: conquista al ${odds(a.win)}.`);
+    else lines.push('Nessun attacco conveniente: puoi passare allo spostamento.');
+  }
+  if (v.phase === 'FORTIFY' || v.phase === 'POST_CONQUEST_MOVE') {
+    const command = withDecisionBudget('medio', () => strategicCommand(v, 'medio', () => .5));
+    if (command.type === 'MOVE') lines.push(`Sposta ${command.count} carri da ${name(command.from)} a ${name(command.to)}.`);
+    else lines.push('Nessuno spostamento utile: puoi chiudere il turno.');
+  }
+  return lines;
 }
 function enqueue(f: () => Promise<void>) {
   busy = busy.then(f).catch(e => {
@@ -72,9 +116,18 @@ ctx.onmessage = ({data}) => enqueue(async () => {
         }
         post({type: 'READY', hasGame: !!state && state.phase !== 'GAME_OVER'});
       } catch {
+        // The main save cannot be read: fall back to the local copy kept by the interface.
         state = null;
-        post({type: 'READY', hasGame: true});
-        post({type: 'ERROR', message: 'Il salvataggio non è compatibile o è danneggiato. Puoi sostituirlo creando una nuova partita.'});
+        if (data.snapshot) {
+          try { assertState(data.snapshot); await storage.save(data.snapshot); state = await storage.load(); } catch { state = null; }
+        }
+        if (state) {
+          state.paused = true;privacy.reset(state);
+          publishedGameId = state.id;publishedCount = state.log.length;
+          publish();
+        }
+        post({type: 'READY', hasGame: !!state && state.phase !== 'GAME_OVER'});
+        post({type: 'ERROR', message: state ? 'Il salvataggio principale era danneggiato: ripristinata la copia locale più recente.' : 'Il salvataggio non è compatibile o è danneggiato. Puoi sostituirlo creando una nuova partita.'});
       }
       break;
     }
@@ -124,6 +177,9 @@ ctx.onmessage = ({data}) => enqueue(async () => {
         await commit({...next, paused: true});
       }
       break;
+    case 'HINT':
+      if (state && state.active === privacy.viewer && state.players[state.active].human && !privacy.pending) post({type: 'HINT', revision: state.revision, lines: advice(state, privacy.viewer)});
+      break;
     case 'SPEED':
       speed = [1, 2, 4, 0].includes(data.speed) ? data.speed : 1;
       planned = null;
@@ -139,7 +195,7 @@ ctx.onmessage = ({data}) => enqueue(async () => {
       await storage.restoreBackup(backup,data.mode==='merge'?'merge':'replace');
       clearPresentation();previousBot=null;turnSummary=null;botBoundary=null;state=await storage.load();if(state)privacy.reset(state);
       publishedGameId=state?.id??'';publishedCount=state?.log.length??0;
-      post({type:'BACKUP_RESTORED',profile:await storage.profile(),state:state&&!privacy.pending?project(state,privacy.viewer):null});
+      post({type:'BACKUP_RESTORED',profile:await storage.profile(),state:state&&!privacy.pending?project(state,privacy.viewer,UI_LOG_TAIL):null});
       localSave();publish();break;
     }
     case 'PROFILE': post({type: 'PROFILE', profile: await storage.profile(data.profileId??'local')}); break;
@@ -165,6 +221,8 @@ ctx.onmessage = ({data}) => enqueue(async () => {
 });
 setInterval(() => {
   if (ticking) return;
+  // Nothing can advance: keep the clock reference fresh and skip the queue entirely.
+  if (!gate.pending && (!state || state.paused || state.phase === 'GAME_OVER' || turnSummary || privacy.pending || state.tutorialStep !== undefined && tutorialDone)) { lastTick = performance.now(); return; }
   ticking = true;
   enqueue(async () => {
     try {
@@ -174,7 +232,7 @@ setInterval(() => {
         if (gate.expired(now)) { clearPresentation(); publish(); }
         return;
       }
-      if (!state || turnSummary?.length || state.tutorialStep!==undefined && tutorialDone || privacy.pending || state.paused || state.phase === 'GAME_OVER') return;
+      if (!state || turnSummary || state.tutorialStep!==undefined && tutorialDone || privacy.pending || state.paused || state.phase === 'GAME_OVER') return;
       const before = state;
       const timed = advanceClock(state, delta);
       dirtyClock += delta;clockUiMs += delta;
@@ -185,15 +243,22 @@ setInterval(() => {
         if (!planned || planned.revision !== state.revision || planned.actor !== p.id) {
           const rngState = {rng: state.aiRng};
           const view = project(state, p.id);
-          const decision = withDecisionBudget(p.difficulty,()=>humanDecision(view, p.difficulty, () => random(rngState), state!.botContexts?.[p.id]));
+          let decision: {command: Command; context?: BotContext};
+          try { decision = withDecisionBudget(p.difficulty,()=>humanDecision(view, p.difficulty, () => random(rngState), state!.botContexts?.[p.id])); }
+          catch { decision = {command: {type: 'NEXT'}, context: state.botContexts?.[p.id]}; }
           const delay = decisionDelay(view, decision.command, previousBot?.actor === p.id ? previousBot.command : null, speed, Math.random, p.difficulty);
           planned = {...decision, revision: state.revision, actor: p.id, aiRng: rngState.rng, due: now + delay};
         }
         if (now >= planned.due) {
           const decision = planned;
-          const next = applyCommand(state, p.id, decision.command);
+          let next: GameState;
+          try { next = applyCommand(state, p.id, decision.command); }
+          catch (error) {
+            if (!(error instanceof RuleError)) throw error;
+            next = botFallback(state, p.id);
+          }
           next.aiRng = decision.aiRng;
-          next.botContexts = {...state.botContexts, [p.id]: decision.context};
+          if (decision.context) next.botContexts = {...state.botContexts, [p.id]: decision.context};
           await commit(next, state);
           previousBot = {actor: p.id, command: decision.command};
           dirtyClock = 0;

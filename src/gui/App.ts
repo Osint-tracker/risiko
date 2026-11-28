@@ -1,6 +1,6 @@
 import {combatDock,moveDock} from './views/CombatDock.ts';
 import {cardsView} from './views/CardsView.ts';
-import {boardMap} from './views/BoardMap.ts';
+import {boardMap,boardMapParts,joinMapParts,type BoardMapParts,type MapTargets} from './views/BoardMap.ts';
 import {patchElement} from './patchElement.ts';
 import {resolveMapPointers} from './mapPointer.ts';
 import {bindMapGestures} from './mapGestures.ts';
@@ -11,7 +11,7 @@ import {resultsView} from './views/ResultsView.ts';
 import {icon,decorateIcons} from './Icons.ts';
 import {homeView} from './views/HomeView.ts';
 import {setupView,participants} from './views/SetupView.ts';
-import {boardView} from './views/BoardView.ts';
+import {boardView,speedButton} from './views/BoardView.ts';
 import {slotsView,profilesView,scenariosView,editorView,type SlotView} from './views/LibraryView.ts';
 import {seedNumber,matchCode,readMatchCode} from '../services/MatchCode.ts';
 import {scenarioFrom,curatedScenarios,scenarioGame,type Scenario} from '../services/Scenarios.ts';
@@ -25,6 +25,7 @@ import {seaRoute} from './mapGeometry.ts';
 import {conquestOdds} from '../ai/BotAI.ts';
 import {tournamentStats} from '../services/TournamentStats.ts';
 import {readLocalSnapshot,writeLocalSnapshot,clearLocalSnapshot} from '../services/LocalSnapshot.ts';
+import {loadSettings,saveSettings,type Preferences} from '../services/Settings.ts';
 import {GameAudio} from './AudioService.ts';
 import {botPolicy,policyOptions} from '../ai/policy.ts';
 import { allTerritories as territories, objectives, allCards as cards, colors, mapFor } from '../data/mapGraph.ts';
@@ -71,9 +72,13 @@ export function mountGame(root: HTMLElement): () => void {
   let strategyBot=0;
   let inspected:number|null=null,inspectedPlayer=0;
   let resumeRequested=false;
-  let tutorialDone=false,turnSummary:string[]|null=null;
+  let tutorialDone=false,turnSummary:string[]|null=null,turnVoice:string[]=[];
+  const remembered=loadSettings();
+  let prefs:Preferences=remembered.preferences;
+  const prefInfo=new Set<string>();
+  let adviceLines:string[]|null=null;
   let profileCategory='solo',replayIndex=0;
-  let seedOpen=false,selectedProfile='local',animationFilter='all',mapLayer='standard';
+  let seedOpen=false,selectedProfile='local',animationFilter:string=prefs.animationFilter,mapLayer='standard';
   let localProfiles:LocalProfile[]=[],slots:SlotView[]=[],scenarios:Scenario[]=[],editingScenario:Scenario|null=null,editorTerritory=0;
   let privacy:{player:number;name:string;color:string;token:string}|null=null;
   const viewer=()=>state?.viewer??0;
@@ -93,12 +98,12 @@ export function mountGame(root: HTMLElement): () => void {
     screen = 'home',
     ready = false,
     hasGame = false;
-  let showNames = true;
+  let showNames = prefs.showNames;
   let placementCount = 1;
   let lastPresentedId = '';
   let dialogMarkup = '';
   let dialogExit: ReturnType<typeof setTimeout> | null = null;
-  const consulting = () => ['cards','objective','game-menu','audio','rules','player-info'].includes(modal??'');
+  const consulting = () => ['cards','objective','game-menu','audio','rules','player-info','advice'].includes(modal??'');
   let panelKey = '';
   let panelPosition: {x:number;y:number} | null = null;
   let presenting: Transition | null = null;
@@ -128,6 +133,10 @@ export function mountGame(root: HTMLElement): () => void {
     turnSeconds: 180,
     botPolicies:['equilibrato','stratega','incursore','conquistatore','equilibrato'].map(personality=>botPolicy({personality:personality as never}))
   };
+  // Remembered preparation: last choices are kept until changed, also across new games.
+  config={...config,...remembered.config,botPolicies:(remembered.config.botPolicies??config.botPolicies!).map(p=>botPolicy(p))};
+  speed=config.botSpeed??1;
+  const persist=()=>saveSettings(config,{...prefs,animationFilter:animationFilter as Preferences['animationFilter'],showNames});
   let viewport = {
       x: 0,
       y: 0,
@@ -160,10 +169,78 @@ export function mountGame(root: HTMLElement): () => void {
       toastTimer = setTimeout(() => el.classList.remove('visible'), 5000);
     }
   }
+  const prefTexts:[keyof Preferences,string,string][]=[
+    ['narration','Commenti dei bot','A fine giro, nel riepilogo, una breve frase racconta le mosse più importanti dei bot: assedi, continenti rotti o completati, attacchi contro di te. Non compare sempre, solo quando c’è qualcosa da raccontare, e le frasi cambiano di volta in volta.'],
+    ['advisor','Consigliere','Aggiunge il pulsante Consiglio accanto alla plancia: mostra i rinforzi, gli attacchi o lo spostamento che sceglierebbe un bot Medio, usando solo ciò che vedi anche tu.'],
+    ['continents','Quadro dei continenti','Nella carta obiettivo, accanto a ogni bonus, mostra quanti territori del continente possiedi e chi lo controlla per intero.'],
+    ['borders','Confini a rischio','Mentre piazzi i rinforzi, la barra in basso elenca i tuoi territori che un nemico confinante conquisterebbe più facilmente, con la probabilità.'],
+  ];
+  function prefRows(){
+    return prefTexts.map(([key,label,help])=>{const open=prefInfo.has(key);return `<div class="pref-row"><label class="audio-switch"><input type="checkbox" data-pref="${key}" ${prefs[key]?'checked':''}/> ${label}</label><button class="pref-info ${open?'active':''}" data-pref-info="${key}" aria-expanded="${open}" aria-label="Cos’è: ${label}">${icon('info')}</button></div>${open?`<p class="pref-help">${help}</p>`:''}`;}).join('');
+  }
+  /** «4/6 · Vega»: territories held by the viewer and who holds the whole continent, if anyone. */
+  function continentStatus(id:string){
+    if(!state)return '';
+    const ids=mapFor(state).territories.filter(t=>t.continent===id).map(t=>t.id),mine=ids.filter(t=>state!.board[t].owner===state!.viewer).length;
+    const holder=ids.every(t=>state!.board[t].owner===state!.board[ids[0]].owner)?state.players[state.board[ids[0]].owner]:null;
+    return ` · ${mine}/${ids.length}${holder?` · ${holder.id===state.viewer?'tuo':escape(holder.name)}`:''}`;
+  }
+  /** Own territories an adjacent enemy stack would most likely take, for the optional hint. */
+  function bordersAtRisk(){
+    if(!state)return '';
+    const map=mapFor(state),risks=map.territories.filter(t=>state!.board[t.id].owner===state!.viewer).map(t=>({t,p:Math.max(0,...t.neighbors.filter(n=>state!.board[n].owner!==state!.viewer&&state!.board[n].armies>1).map(n=>conquestOdds(state!.board[n].armies,state!.board[t.id].armies)))})).filter(r=>r.p>=.5).sort((a,b)=>b.p-a.p).slice(0,3);
+    return risks.length?` A rischio: ${risks.map(r=>`${r.t.name} ${Math.round(r.p*100)}%`).join(', ')}.`:' Nessun confine a rischio alto.';
+  }
   function points() {
     return Math.min(86,state?.players[state.viewer].points ?? 0);
   }
-  function mapMarkup(preview=false){return boardMap({state,config,viewport,selected,target,modal,inspected,mapLayer,objectiveView,presenting:!!presenting,human:humanTurn(),cardSelection},preview);}
+  // Incremental board patch: the mounted SVG is diffed per territory and per
+  // label instead of reparsing and walking the whole ~200 KB map on every STATE.
+  let mapParts:BoardMapParts|null=null;    // markup currently mounted
+  let pendingParts:BoardMapParts|null=null;
+  let mapStub=false;                       // emit a placeholder the scene patch skips
+  let mapStale=true;                       // effects edited the map outside render
+  let mapTargets:MapTargets|null=null;     // values fitMapTargets last applied
+  const touchedTokens=new Set<number>();   // labels edited by previewMove
+  function mapMarkup(preview=false){
+    const context={state,config,viewport,selected,target,modal,inspected,mapLayer,objectiveView,presenting:!!presenting,human:humanTurn(),cardSelection};
+    if(preview)return boardMap(context,true);
+    const parts=boardMapParts({...context,targets:mapTargets});
+    pendingParts=parts;
+    return mapStub?'<svg id="world-map" data-map-stub=""></svg>':joinMapParts(parts);
+  }
+  function syncAttributes(current:Element,next:Element){
+    for(const attribute of Array.from(current.attributes))if(!next.hasAttribute(attribute.name)&&!['data-bound','data-hit-scale'].includes(attribute.name))current.removeAttribute(attribute.name);
+    for(const attribute of Array.from(next.attributes))if(current.getAttribute(attribute.name)!==attribute.value)current.setAttribute(attribute.name,attribute.value);
+  }
+  function patchMap(live:SVGSVGElement,parts:BoardMapParts,prev:BoardMapParts){
+    const holder=document.createElement('div');
+    holder.innerHTML=parts.open+'</svg>';
+    syncAttributes(live,holder.firstElementChild!);
+    if(prev.head!==parts.head||prev.tail!==parts.tail||prev.territories.length!==parts.territories.length||prev.labels.length!==parts.labels.length){
+      holder.innerHTML=joinMapParts(parts);patchElement(live,holder.firstElementChild!);delete live.dataset.hitScale;return;
+    }
+    const group=document.createElementNS('http://www.w3.org/2000/svg','g');
+    const patchPart=(markup:string,attribute:string)=>{
+      group.innerHTML=markup;
+      const next=group.firstElementChild;
+      const current=next&&live.querySelector(`g[${attribute}="${next.getAttribute(attribute)}"]`);
+      if(!next||!current)return false;
+      patchElement(current,next);return true;
+    };
+    for(let i=0;i<parts.territories.length;i++)if(parts.territories[i]!==prev.territories[i]&&!patchPart(parts.territories[i],'data-territory')){
+      holder.innerHTML=joinMapParts(parts);patchElement(live,holder.firstElementChild!);delete live.dataset.hitScale;return;
+    }
+    let labelsChanged=false;
+    for(let i=0;i<parts.labels.length;i++){
+      const touched=touchedTokens.size>0&&touchedTokens.has(Number(/data-token="(\d+)"/.exec(parts.labels[i])?.[1]));
+      if(parts.labels[i]===prev.labels[i]&&!touched)continue;
+      labelsChanged=true;
+      if(!patchPart(parts.labels[i],'data-token')){holder.innerHTML=joinMapParts(parts);patchElement(live,holder.firstElementChild!);delete live.dataset.hitScale;return;}
+    }
+    // Army badges moved or resized: recompute which names overlap them.
+    if(labelsChanged)delete live.dataset.hitScale;
+  }
   const header = () => `<header class="portal-header"><button class="portal-brand" data-action="home" aria-label="Menu principale">RisiKo<span>!</span></button><span>TORNEO · OFFLINE</span><button data-action="audio" aria-label="Impostazioni audio">♫</button></header>`;
 
   function home(){
@@ -189,7 +266,7 @@ export function mountGame(root: HTMLElement): () => void {
       case 'TRIS_EXCHANGE':
         return 'Puoi cambiare le carte prima di piazzare i rinforzi.';
       case 'REINFORCEMENT':
-        return state.reinforcements?`Tocca i tuoi territori: hai ${state.reinforcements} rinforzi da piazzare.`:'Rinforzi completati. Puoi annullare un piazzamento o iniziare l’attacco.';
+        return (state.reinforcements?`Tocca i tuoi territori: hai ${state.reinforcements} rinforzi da piazzare.`:'Rinforzi completati. Puoi annullare un piazzamento o iniziare l’attacco.')+(prefs.borders&&state.reinforcements?bordersAtRisk():'');
       case 'ATTACK':
         return selected === null ? 'Scegli un tuo territorio per attaccare.' : 'Tocca un territorio nemico confinante per iniziare la battaglia.';
       case 'FORTIFY':
@@ -198,7 +275,7 @@ export function mountGame(root: HTMLElement): () => void {
         return 'Completa lo spostamento obbligatorio.';
     }
   }
-  function table(){return boardView(state!,mapMarkup(),playerCards(),instructions(),phaseNames[state!.phase],placementCount,showNames,showLog,speed,animationFilter,pendingCommand,objectiveView)+(state!.tutorialStep!==undefined?`<aside class="tutorial-banner"><b>${tutorialSteps[state!.tutorialStep].title}</b><p>${tutorialSteps[state!.tutorialStep].text}</p><button class="primary" data-action="tutorial-next" ${tutorialDone?'':'disabled'}>Continua</button><button data-action="home">Esci dal tutorial</button></aside>`:'');}
+  function table(){return boardView(state!,mapMarkup(),playerCards(),instructions(),phaseNames[state!.phase],placementCount,showNames,showLog,speed,animationFilter,pendingCommand,objectiveView,prefs.advisor)+(state!.tutorialStep!==undefined?`<aside class="tutorial-banner"><b>${tutorialSteps[state!.tutorialStep].title}</b><p>${tutorialSteps[state!.tutorialStep].text}</p><button class="primary" data-action="tutorial-next" ${tutorialDone?'':'disabled'}>Continua</button><button data-action="home">Esci dal tutorial</button></aside>`:'');}
   function miniObjective(id: number) { return objectiveMap(id,state?.antarctica===true); }
   function results() {
     return resultsView(state!,replayIndex,{levelNames,duration});
@@ -211,13 +288,14 @@ export function mountGame(root: HTMLElement): () => void {
     const s = state;
     if(modal==='player-info'&&s){const p=s.players[inspectedPlayer];content=`<h2>${escape(p.name)}</h2><p>${p.human?'Giocatore umano':`Bot ${levelNames[p.difficulty]}`}</p><dl><dt>Territori</dt><dd>${p.territoryCount}</dd><dt>Armate</dt><dd>${p.totalArmies}</dd><dt>Carte in mano</dt><dd>${p.cardCount}</dd><dt>Rinforzi previsti</dt><dd>+${p.nextReinforcements}</dd></dl>`;}
     if(modal==='inspect'&&s&&inspected!==null){const t=mapFor(s).territories[inspected],cell=s.board[inspected];content=`<h2>${escape(t.name)}</h2><p>${escape(s.players[cell.owner].name)} · ${cell.armies} carri</p><p>${objectives[s.players[s.viewer].objective!-1]?.territories.includes(inspected)?t.points:0} punti obiettivo · ${t.points} fuori obiettivo</p><h3>Confini</h3><p>${t.neighbors.map(id=>escape(territories[id].name)).join(' · ')}</p>`;}
-    if(modal==='summary'&&turnSummary)content=`<div class="turn-summary"><h2>Riepilogo turno bot</h2>${turnSummary.map(line=>`<p>${escape(line)}</p>`).join('')}<button class="primary full" data-action="summary-continue">Inizia il mio turno</button></div>`;
+    if(modal==='summary'&&turnSummary)content=`<div class="turn-summary"><h2>Riepilogo turno bot</h2>${turnSummary.map(line=>`<p>${escape(line)}</p>`).join('')}${turnVoice.map(line=>`<p class="bot-voice">${escape(line)}</p>`).join('')}<button class="primary full" data-action="summary-continue">Inizia il mio turno</button></div>`;
+    if(modal==='advice')content=`<h2>Consiglio</h2>${adviceLines?adviceLines.map(line=>`<p>${escape(line)}</p>`).join('')||'<p>Nessun suggerimento in questa fase.</p>':'<p>Sto valutando la posizione…</p>'}<p class="card-hint">Mosse che sceglierebbe un bot Medio, usando solo ciò che vedi anche tu.</p>`;
     if(modal==='slots')content=slotsView(slots);
     if(modal==='profiles')content=profilesView(localProfiles);
     if(modal==='scenarios')content=scenariosView([...curatedScenarios({...config,participants:participants(config)}),...scenarios]);
     if(modal==='editor'&&editingScenario)content=editorView(editingScenario,editorTerritory);
     if(modal==='seed-confirm')content=`<h2>Applica codice partita?</h2><p>Le impostazioni della preparazione saranno sostituite con quelle incluse nel codice.</p><button class="primary" data-action="seed-confirm">Applica impostazioni</button>`;
-    if(modal==='game-menu')content=`<h2>Menu partita</h2><button class="secondary full" data-action="pause">Pausa</button><button class="secondary full" data-action="home">Salva e torna alla Home</button><h3>Ritmo bot</h3><div class="button-row">${[1,2,0].map(n=>`<button data-speed="${n}" class="${speed===n?'active':''}">${n===1?'Normale':n===2?'Veloce':'Istantaneo'}</button>`).join('')}</div><label>Animazioni<select id="animation-filter">${[['all','Tutte'],['involved','Battaglie contro di me e conquiste'],['summary','Solo riepilogo']].map(([v,l])=>`<option value="${v}" ${animationFilter===v?'selected':''}>${l}</option>`).join('')}</select></label><button data-action="audio">Audio e vibrazione</button><button data-action="rules">Regole</button><button data-action="backup">Backup</button><p>Seed: ${escape(s?.seedLabel??s?.initialSeed??'non disponibile per questo salvataggio')}</p>`;
+    if(modal==='game-menu')content=`<h2>Menu partita</h2><button class="secondary full" data-action="pause">Pausa</button><button class="secondary full" data-action="home">Salva e torna alla Home</button><label>Animazioni<select id="animation-filter">${[['all','Tutte'],['involved','Battaglie contro di me e conquiste'],['summary','Solo riepilogo']].map(([v,l])=>`<option value="${v}" ${animationFilter===v?'selected':''}>${l}</option>`).join('')}</select></label><h3>Aiuti e commenti</h3><div class="pref-list">${prefRows()}</div><button data-action="audio">Audio e vibrazione</button><button data-action="rules">Regole</button><button data-action="backup">Backup</button><p>Seed: ${escape(s?.seedLabel??s?.initialSeed??'non disponibile per questo salvataggio')}</p>`;
     if(modal==='install'){
       content=`<h2>Installa RisiKo</h2><p>${webStatus.ready?'✓ Gioco pronto offline. Puoi avviarlo senza connessione.':webStatus.error?escape(webStatus.error):'Preparazione offline in corso: tieni aperta questa pagina con Internet attivo.'}</p><p>${isAppleMobile()?'In Safari: Condividi → Aggiungi alla schermata Home. Se compare, lascia attivo «Apri come app web». Poi avvia RisiKo dalla nuova icona.':'Usa «Installa app» nel menu del browser, oppure il pulsante qui sotto se disponibile.'}</p><button class="primary" data-action="pwa-install">${isAppleMobile()?'Richiedi conservazione dati':'Installa app / conserva dati'}</button><p>Esporta periodicamente un backup: cancellare i dati del sito elimina partita e statistiche.</p>${isAppleMobile()?`<label class="audio-switch"><input id="web-rotation" type="checkbox" ${rotationAssistance()?'checked':''}/> Rotazione assistita della plancia su iPhone</label><p>La plancia si dispone in orizzontale anche se Safari non può ruotare lo schermo. I menu restano verticali. Se necessario, gira l’iPhone con il lato superiore verso sinistra.</p>`:''}<button class="secondary" data-action="pwa-update">${webStatus.update?'Aggiorna alla nuova versione':'Controlla aggiornamenti'}</button>`;
     }
@@ -243,7 +321,7 @@ export function mountGame(root: HTMLElement): () => void {
     }
     if (modal === 'objective') {
       const o = objectives[s!.players[s!.viewer].objective! - 1];
-      content = `<span class="eyebrow">RISERVATO AL COMANDANTE</span><h2>IL TUO OBIETTIVO</h2>${miniObjective(o.id)}<p>Punti attuali: ${points()} / 86</p><div class="continent-bonuses">${mapFor(s!).continents.map(c=>`<span>${c.name} +${c.bonus}</span>`).join('')}</div><div class="objective-score"><b>${points()}</b><span>/ 86 punti</span></div><p>Occupa tutti i territori evidenziati per fare RisiKo!</p>${s?.antarctica?'<p class="card-hint">Antartide: +2 rinforzi con entrambi i territori. Valgono 3 punti ciascuno fuori obiettivo; gli obiettivi restano da 86 punti.</p>':''}<button class="primary full" data-action="objective-map">Mostra Punti su Mappa ◎</button><details><summary>Territori dell’obiettivo</summary><p>${o.territories.map(t => `${escape(territories[t].name)} (${territories[t].points})`).join(' · ')}</p></details>`;
+      content = `<span class="eyebrow">RISERVATO AL COMANDANTE</span><h2>IL TUO OBIETTIVO</h2>${miniObjective(o.id)}<p>Punti attuali: ${points()} / 86</p><div class="continent-bonuses">${mapFor(s!).continents.map(c=>`<span>${c.name} +${c.bonus}${prefs.continents?continentStatus(c.id):''}</span>`).join('')}</div><div class="objective-score"><b>${points()}</b><span>/ 86 punti</span></div><p>Occupa tutti i territori evidenziati per fare RisiKo!</p>${s?.antarctica?'<p class="card-hint">Antartide: +2 rinforzi con entrambi i territori. Valgono 3 punti ciascuno fuori obiettivo; gli obiettivi restano da 86 punti.</p>':''}<button class="primary full" data-action="objective-map">Mostra Punti su Mappa ◎</button><details><summary>Territori dell’obiettivo</summary><p>${o.territories.map(t => `${escape(territories[t].name)} (${territories[t].points})`).join(' · ')}</p></details>`;
     }
     if(modal==='cards'&&s){content=cardsView(s,humanTurn(),cardSelection,pendingCommand);cls='cards-window';}
     if(modal==='combat'&&s&&selected!==null&&target!==null){content=combatDock(s,selected,target,pendingCommand,blitzStop,blitz);cls='combat';}
@@ -285,6 +363,7 @@ export function mountGame(root: HTMLElement): () => void {
       const number=token?.querySelector<SVGTextElement>('.tank-number');
       if(number){number.textContent=String(state.board[id].armies+delta);number.style.fontSize=`${counterFontSize(state.board[id].armies+delta)}px`;}
       token?.classList.toggle('move-preview',delta!==0);
+      if(token)touchedTokens.add(id);
     }
   }
   function render(force=false) {
@@ -308,17 +387,31 @@ export function mountGame(root: HTMLElement): () => void {
       results: '/app/gui/game/results',
       profile: '/app/gui/profile/local'
     };
-    history.replaceState(null, '', '#' + routes[screen]);
+    if(screen==='setup')persist();
+    // Replace the URL only when the screen actually changes.
+    const route='#' + routes[screen];
+    if(globalThis.location?.hash!==route)history.replaceState(null, '', route);
     setGameOrientation(screen==='table'?'landscape':'portrait');
-    const sceneMarkup=screen === 'home' ? home() : screen === 'setup' ? setup() : screen === 'profile' ? profilePage() : screen === 'results' ? results() : state ? table() : home();
     const scene=root.querySelector<HTMLElement>('#scene');
     const oldMap=screen==='table'?scene?.querySelector<SVGSVGElement>('#world-map'):null;
+    const incremental=!!(oldMap&&mapParts&&!mapStale&&typeof document.createElementNS==='function');
+    pendingParts=null;mapStub=incremental;
+    const sceneMarkup=screen === 'home' ? home() : screen === 'setup' ? setup() : screen === 'profile' ? profilePage() : screen === 'results' ? results() : state ? table() : home();
+    mapStub=false;
     if(scene){
       if(oldMap&&document.createElement){
         // Morph the mounted scene in place. Detaching the SVG loses pointer
         // capture on Android and can strand the active gesture between frames.
         const next=document.createElement('div');next.id='scene';next.innerHTML=sceneMarkup;
-        patchElement(scene,next);delete oldMap.dataset.hitScale;
+        patchElement(scene,next);
+        const live=scene.querySelector<SVGSVGElement>('#world-map');
+        if(incremental&&live&&pendingParts){
+          if(live.hasAttribute('data-map-stub')){
+            // The layout around the board changed shape: mount the map whole.
+            const holder=document.createElement('div');holder.innerHTML=joinMapParts(pendingParts);
+            live.replaceWith(holder.firstElementChild!);
+          }else patchMap(live,pendingParts,mapParts!);
+        }else delete oldMap.dataset.hitScale;
       }else scene.innerHTML=sceneMarkup;
       refreshDialogs();
     }
@@ -326,6 +419,8 @@ export function mountGame(root: HTMLElement): () => void {
       dialogMarkup=presenting&&!consulting()?'':modalMarkup();
       root.innerHTML = `<div class="app-shell"><div id="scene">${sceneMarkup}</div><div id="dialogs">${dialogMarkup}</div><div id="effects" class="effects-layer"></div><div id="toast" role="status" class="toast"></div><div class="portrait-notice"><span>↻</span><h2>Ruota il dispositivo</h2><p>La tua strategia merita tutta la plancia.<br>Gioca in orizzontale.</p></div></div>`;
     }
+    mapParts=root.querySelector('#world-map')?pendingParts:null;pendingParts=null;
+    mapStale=false;touchedTokens.clear();
     root.querySelector<HTMLElement>('.app-shell')?.classList.toggle('on-board',screen==='table');
     root.querySelector<HTMLElement>('.app-shell')?.classList.toggle('menu-sheet-open',!!modal&&screen!=='table');
     const homePanel=screen==='setup'?root.querySelector<HTMLElement>('.classic-settings'):null;
@@ -354,6 +449,7 @@ export function mountGame(root: HTMLElement): () => void {
   function start() {
     cancelPresentation();
     privacy=null;config.participants=participants(config);config.name=config.participants.find(p=>p.human)?.name??config.name;
+    persist();
     if(config.seedLabel&&!config.seedLabel.startsWith('RKO2:'))config.seed=seedNumber(config.seedLabel);
     modal = null;
     selected = null;
@@ -444,9 +540,10 @@ export function mountGame(root: HTMLElement): () => void {
     const key=scale.toFixed(5);if(svg.dataset.hitScale===key)return;svg.dataset.hitScale=key;
     svg.querySelectorAll<SVGCircleElement>('.territory-hit,.placement-plus-hit').forEach(el=>el.setAttribute('r',String(22/scale)));
     const labels=Array.from(svg.querySelectorAll<SVGTextElement>('.territory-name'));
+    const ids:number[]=[];
     // Batch writes, then reads, then visibility writes: no per-label reflow.
     for(const el of labels){
-      const id=Number(el.closest('[data-token]')?.getAttribute('data-token'));
+      const id=Number(el.closest('[data-token]')?.getAttribute('data-token'));ids.push(id);
       const name=viewport.w<750?territories[id].name:territories[id].short;
       if(el.textContent!==name)el.textContent=name;
       el.style.fontSize=`${12/scale}px`;el.style.visibility='visible';
@@ -458,6 +555,7 @@ export function mountGame(root: HTMLElement): () => void {
       occupied.push(b);return false;
     });
     labels.forEach((el,i)=>{if(hidden[i])el.style.visibility='hidden';});
+    mapTargets={hitR:String(22/scale),labelFont:labels[0]?.style.fontSize||`${12/scale}px`,hidden:new Set(ids.filter((_,i)=>hidden[i]))};
     // Only invisible touch targets remain 44 CSS pixels. Artwork and names
     // stay in map coordinates, so zoom scales them with their territories.
   }
@@ -484,7 +582,8 @@ export function mountGame(root: HTMLElement): () => void {
     if (!el || el.hasAttribute('disabled')) return;
     if(privacy&&screen==='table'){if(el.dataset.action==='reveal')send({type:'REVEAL',player:privacy.player,token:privacy.token});return;}
     void sounds.unlock();
-    if(presenting && el.dataset.card===undefined && el.dataset.removeCard===undefined && el.dataset.speed===undefined && !['game-menu','cards','objective','objective-map','objective-view','objective-widget','log','sound','close','pause','home','blitz','zoom-in','zoom-out','reset-map'].includes(el.dataset.action??''))return;
+    if(presenting && el.dataset.card===undefined && el.dataset.removeCard===undefined && el.dataset.speed===undefined && el.dataset.prefInfo===undefined && !['speed-cycle','game-menu','cards','objective','objective-map','objective-view','objective-widget','log','sound','close','pause','home','blitz','zoom-in','zoom-out','reset-map'].includes(el.dataset.action??''))return;
+    if(el.dataset.prefInfo){const key=el.dataset.prefInfo;if(prefInfo.has(key))prefInfo.delete(key);else prefInfo.add(key);render();return;}
     if(el.dataset.blitzStep){blitzStop=Math.max(2,Math.min(130,blitzStop+Number(el.dataset.blitzStep)));render();return;}
     if(el.dataset.placeCount){placementCount=Number(el.dataset.placeCount);render();return;}
     if(el.dataset.replayStep&&state?.replay?.length){replayIndex=Math.max(0,Math.min(state.replay.length-1,replayIndex+Number(el.dataset.replayStep)));const body=root.querySelector('.replay-body'),slider=root.querySelector<HTMLInputElement>('#replay-turn');if(slider)slider.value=String(replayIndex);if(body)body.outerHTML=replayBody(state,replayIndex);else render();return;}
@@ -574,7 +673,17 @@ export function mountGame(root: HTMLElement): () => void {
         break;
       case 'undo-place':command({type:'UNDO_PLACE'});break;
       case 'objective-widget':modal='objective';render();break;
-      case 'names': showNames=!showNames;render();break;
+      case 'names': showNames=!showNames;persist();render();break;
+      case 'speed-cycle':{
+        speed=speed===1?2:speed===2?0:1;config.botSpeed=speed;send({type:'SPEED',speed});persist();
+        // While bot moves are playing render() holds the scene: update the bolts in place.
+        if(presenting&&typeof document.createElement==='function'&&el.isConnected){
+          const holder=document.createElement('div');holder.innerHTML=speedButton(speed);
+          if(holder.firstElementChild)patchElement(el,holder.firstElementChild);
+        }
+        render();break;
+      }
+      case 'advice':if(state&&humanTurn()){adviceLines=null;modal='advice';send({type:'HINT'});render();}break;
       case 'configure':
         screen='setup';modal=null;render();break;
       case 'survival':
@@ -719,7 +828,9 @@ export function mountGame(root: HTMLElement): () => void {
     if(el.id==='profile-category'){profileCategory=el.value;render();return;}
     if(el.id==='replay-turn'){replayIndex=Number(el.value);const body=root.querySelector('.replay-body');if(body&&state)body.outerHTML=replayBody(state,replayIndex);return;}
     if(el.id==='match-seed'){config.seedLabel=el.value;return;}
-    if(el.id==='animation-filter'){animationFilter=el.value;send({type:'ANIMATION_FILTER',filter:animationFilter});return;}
+    if(el.dataset.pref){prefs={...prefs,[el.dataset.pref]:el.checked};persist();render();return;}
+    if(el.id==='army-limit'){config.armyLimit=el.checked?undefined:false;persist();render();return;}
+    if(el.id==='animation-filter'){animationFilter=el.value;send({type:'ANIMATION_FILTER',filter:animationFilter});persist();return;}
     if(el.id==='global-difficulty'){if(el.value){config.difficulties.fill(el.value as never);config.participants=participants(config).map(p=>({...p,difficulty:el.value as never}));render();}return;}
     if(el.dataset.seatName!==undefined){config.participants=participants(config);config.participants[Number(el.dataset.seatName)].name=el.value;return;}
     if(el.dataset.seatKind!==undefined||el.dataset.seatProfile!==undefined||el.dataset.seatLevel!==undefined){config.participants=participants(config);const i=Number(el.dataset.seatKind??el.dataset.seatProfile??el.dataset.seatLevel),p=config.participants[i];if(el.dataset.seatKind!==undefined)p.human=el.value==='human';if(el.dataset.seatProfile!==undefined){p.profileId=el.value;const profile=localProfiles.find(p=>p.id===el.value);if(profile)p.name=profile.name;}if(el.dataset.seatLevel!==undefined){p.difficulty=el.value as never;if(i>0)config.difficulties[i-1]=el.value as never;}render();return;}
@@ -735,7 +846,7 @@ export function mountGame(root: HTMLElement): () => void {
     }
     if(el.id==='end-mode'){config.endMode=el.value as 'regular'|'countdown';render();return;}
     if(el.id==='countdown-minutes')config.countdownMinutes=Number(el.value);
-    if(el.id==='bot-speed')config.botSpeed=Number(el.value);
+    if(el.id==='bot-speed'){config.botSpeed=Number(el.value);persist();}
     if(el.id==='bot-personality'){const old=config.botPolicies![strategyBot];config.botPolicies![strategyBot]=botPolicy({personality:el.value as never,graceRounds:old.graceRounds});render();return;}
     if(el.id==='haptics-enabled'){sounds.haptics=el.checked;sounds.save();}
     if(el.id==='blitz-stop'){blitzStop=Number(el.value);const label=root.querySelector('#blitz-limit');if(label)label.textContent=el.value;}
@@ -802,7 +913,8 @@ export function mountGame(root: HTMLElement): () => void {
   worker.onmessage = ({
     data
   }) => {
-    if(data.type==='TURN_SUMMARY'){turnSummary=data.lines;if(screen==='table'&&!consulting()&&!state?.paused){modal='summary';render();}return;}
+    if(data.type==='HINT'){if(modal==='advice'&&state&&data.revision===state.revision){adviceLines=data.lines;render();}return;}
+    if(data.type==='TURN_SUMMARY'){const voice:string[]=prefs.narration&&Array.isArray(data.voice)?data.voice:[];if(!data.lines.length&&!voice.length){send({type:'SUMMARY_ACK'});return;}turnSummary=data.lines;turnVoice=voice;if(screen==='table'&&!consulting()&&!state?.paused){modal='summary';render();}return;}
     if(data.type==='TUTORIAL_DONE'){tutorialDone=true;return;}
     if(data.type==='TUTORIAL_FINISHED'){screen='home';state=null;modal=null;send({type:'SLOTS'});render();toast('Tutorial completato');return;}
     if(data.type==='PRIVACY'){cancelPresentation();privacy={player:data.player,name:data.name,color:data.color,token:data.token};state=null;modal=null;selected=null;target=null;cardSelection=[];dialogMarkup='';pendingCommand=false;render();return;}
@@ -851,7 +963,7 @@ export function mountGame(root: HTMLElement): () => void {
       if(lastPresentedId===t.id){send({type:'PRESENTED',id:t.id});return;}
       cancelPresentation();
       if(screen!=='table'||document.hidden){send({type:'PRESENTED',id:t.id});receiveState(t.after);return;}
-      state=t.before;presenting=t;pendingCommand=true;
+      state=t.before;presenting=t;pendingCommand=true;mapStale=true;
       // The viewport belongs to the player. Effects must not zoom out to
       // reveal off-screen territories or restore an older camera after a gesture.
       // The map already shows transition.before. Keep its SVG mounted while
@@ -937,9 +1049,15 @@ export function mountGame(root: HTMLElement): () => void {
   send({
     type: 'INIT', presentation: true, snapshot:readLocalSnapshot()
   });
+  send({type:'ANIMATION_FILTER',filter:animationFilter});
   send({type:'PROFILES'});send({type:'SLOTS'});
   root.addEventListener('toggle',e=>{if((e.target as HTMLElement).id==='seed-details')seedOpen=(e.target as HTMLDetailsElement).open;},true);
+  // Web fonts can land after the first fit: measure the territory names again.
+  const fontsLoaded=()=>{const svg=root.querySelector<SVGSVGElement>('.game-table #world-map');if(svg){delete svg.dataset.hitScale;fitMapTargets();}};
+  const fonts=(globalThis.document as Document|undefined)?.fonts;
+  fonts?.addEventListener?.('loadingdone',fontsLoaded);
   return () => {
+    fonts?.removeEventListener?.('loadingdone',fontsLoaded);
     disposeWebApp();if(backupURL)URL.revokeObjectURL(backupURL);
     globalThis.removeEventListener?.('resize',onViewportResize);
     globalThis.removeEventListener?.('blur',resetGestures);

@@ -158,3 +158,15 @@ h1,h2,h3,.section-heading h1,.objective-score,.portal-brand{font-family:Cinzel,G
 .res-actions>div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .res-actions>div button{min-height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:8px;font:600 15px SourceSans,sans-serif}
 .res-actions .ui-icon{width:20px;height:20px}
+
+/* Velocità dei bot sulla plancia: una, due o tre saette nello stile dei controlli accanto. */
+.speed-cycle .speed-bolts{display:inline-flex;align-items:center;justify-content:center}
+.speed-cycle .speed-bolts .ui-icon{width:15px;height:15px;margin:0 -2.5px}
+.speed-cycle[data-speed-now="0"] .speed-bolts .ui-icon{width:13px;height:13px;margin:0 -3px}
+/* Opzioni facoltative nel menu partita, con spiegazione a comparsa. */
+.pref-list{display:grid;gap:4px}
+.pref-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pref-row .audio-switch{flex:1;min-height:44px}
+.pref-info{width:44px;min-width:44px;min-height:44px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+.pref-help{margin:0 0 8px;font-size:13px;color:var(--text-muted)}
+.turn-summary .bot-voice{font-style:italic}

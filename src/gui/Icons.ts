@@ -29,6 +29,9 @@ export function icon(name:string){return `<svg class="ui-icon" viewBox="0 0 24 2
 export function decorateIcons(root:HTMLElement){
  if(typeof document.createTreeWalker!=='function')return;
  const glyphs:Record<string,string>={'◉':'target','▰':'cards','◎':'target','ⓘ':'info','▤':'chart','⌖':'center','♫':'sound','⌛':'clock','★':'trophy','⚑':'flag','›':'chevron','‹':'back','▶':'play','→':'move','↶':'undo','×':'close','☰':'menu','▣':'cards','◇':'flag','↻':'undo'};
- const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);const nodes:Text[]=[];while(walk.nextNode())nodes.push(walk.currentNode as Text);
+ // Skip whole SVG/form subtrees: the board alone holds thousands of nodes.
+ const skip=new Set(['svg','script','style','input','textarea']);
+ const walk=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{acceptNode:node=>node.nodeType===1&&skip.has((node as Element).localName)?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+ const nodes:Text[]=[];while(walk.nextNode())if(walk.currentNode.nodeType===3)nodes.push(walk.currentNode as Text);
  for(const node of nodes){if(node.parentElement?.closest('svg,script,style,input,textarea'))continue;const text=node.data;if(![...text].some(c=>glyphs[c]))continue;const fragment=document.createDocumentFragment();for(const c of text){if(glyphs[c]){const span=document.createElement('span');span.innerHTML=icon(glyphs[c]);fragment.append(span.firstChild!);}else fragment.append(document.createTextNode(c));}node.replaceWith(fragment);}
 }

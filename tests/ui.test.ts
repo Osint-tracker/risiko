@@ -152,10 +152,11 @@ test('table renders 42 territories, hidden objectives, timer and battle controls
   });
   const svg = f.root.innerHTML.match(/<svg id="world-map"[\s\S]*?<\/svg>/)![0];
   const css = readFileSync('src/gui/styles.css', 'utf8');
-  mkdirSync('docs', {
+  // Inspection copy only: the tracked docs stay untouched by test runs.
+  mkdirSync('artifacts', {
     recursive: true
   });
-  writeFileSync('docs/board-preview.svg', svg.replace('class="world-map ', 'class="world-map reference-table ').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('<defs>', `<style>${css}</style><defs>`));
+  writeFileSync('artifacts/board-preview.svg', svg.replace('class="world-map ', 'class="world-map reference-table ').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('<defs>', `<style>${css}</style><defs>`));
   f.cleanup();
 });
 test('new game creates another slot without replacing the existing save', () => {
@@ -538,4 +539,46 @@ test('risultati in stile Atlante: classifica, obiettivi, andamento, replay navig
   f.click({replayStep: '-9'});
   assert.match(f.root.innerHTML, /Giro 1 · /);
   f.cleanup();
+});
+
+test('Plancia: saette della velocità bot, aiuti opzionali e spiegazioni (i) a comparsa',()=>{
+ const f=fixture();f.click({action:'new'});
+ const s=createGame({players:3,name:'Test',difficulties:['medio','medio'],turnSeconds:180,seed:4});
+ s.phase='ATTACK';s.round=5;s.active=0;s.players.forEach(p=>p.setupRemaining=0);
+ f.worker.emit({type:'STATE',state:project(s)});
+ const bolts=()=>(f.root.innerHTML.match(/<span class="speed-bolts">([\s\S]*?)<\/span><\/button>/)?.[1].match(/class="ui-icon"/g)||[]).length;
+ assert.match(f.root.innerHTML,/data-action="speed-cycle" data-speed-now="1"/);assert.equal(bolts(),1);
+ const sent=()=>f.worker.messages.filter(m=>m.type==='SPEED').map(m=>m.speed);
+ f.click({action:'speed-cycle'});assert.match(f.root.innerHTML,/data-speed-now="2"/);assert.equal(bolts(),2);
+ f.click({action:'speed-cycle'});assert.match(f.root.innerHTML,/data-speed-now="0"/);assert.equal(bolts(),3);
+ f.click({action:'speed-cycle'});assert.match(f.root.innerHTML,/data-speed-now="1"/);
+ assert.deepEqual(sent().slice(-3),[2,0,1]);
+ // Only the narration is on by default; the advisor appears once enabled.
+ assert.doesNotMatch(f.root.innerHTML,/data-action="advice"/);
+ f.click({action:'game-menu'});
+ assert.doesNotMatch(f.root.innerHTML,/Ritmo bot/);assert.match(f.root.innerHTML,/Aiuti e commenti/);
+ assert.match(f.root.innerHTML,/data-pref="narration" checked/);
+ for(const key of ['advisor','continents','borders'])assert.doesNotMatch(f.root.innerHTML,new RegExp(`data-pref="${key}" checked`));
+ assert.doesNotMatch(f.root.innerHTML,/class="pref-help"/);
+ f.click({prefInfo:'narration'});assert.match(f.root.innerHTML,/class="pref-help"/);assert.match(f.root.innerHTML,/data-pref-info="narration" aria-expanded="true"/);
+ f.click({prefInfo:'narration'});assert.doesNotMatch(f.root.innerHTML,/class="pref-help"/);
+ f.callbacks.input({target:{id:'',dataset:{pref:'advisor'},checked:true}});
+ f.click({action:'close'});assert.match(f.root.innerHTML,/data-action="advice"/);
+ f.cleanup();
+});
+
+test('Riepilogo turno: le frasi dei bot compaiono nel riepilogo e si possono spegnere',()=>{
+ const f=fixture();f.click({action:'new'});
+ const s=createGame({players:3,name:'Test',difficulties:['medio','medio'],turnSeconds:180,seed:4});
+ s.phase='ATTACK';s.round=5;s.active=0;s.players.forEach(p=>p.setupRemaining=0);
+ f.worker.emit({type:'STATE',state:project(s)});
+ f.worker.emit({type:'TURN_SUMMARY',lines:['Bot 1 ha conquistato 2 territori.'],voice:['Bot 1 assedia l’Europa.']});
+ assert.match(f.root.innerHTML,/class="bot-voice"[^>]*>Bot 1 assedia l’Europa\./);
+ f.click({action:'summary-continue'});
+ f.click({action:'game-menu'});f.callbacks.input({target:{id:'',dataset:{pref:'narration'},checked:false}});f.click({action:'close'});
+ const acks=f.worker.messages.filter(m=>m.type==='SUMMARY_ACK').length;
+ f.worker.emit({type:'TURN_SUMMARY',lines:[],voice:['Bot 2 cerca un varco.']});
+ assert.doesNotMatch(f.root.innerHTML,/Bot 2 cerca un varco/);
+ assert.equal(f.worker.messages.filter(m=>m.type==='SUMMARY_ACK').length,acks+1);
+ f.cleanup();
 });

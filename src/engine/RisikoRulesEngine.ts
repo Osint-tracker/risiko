@@ -17,6 +17,8 @@ export function random(s: {
   s.rng = x >>> 0;
   return s.rng / 4294967296;
 }
+/** Army ceiling per player: 130 unless the match was created without the limit. */
+export const armyCap = (s: {armyLimit?: boolean}) => s.armyLimit === false ? Infinity : 130;
 export function shuffle<T>(s: {
   rng: number;
 }, items: T[]): T[] {
@@ -86,6 +88,7 @@ export function createGame(config: GameConfig): GameState {
   requireRule(Number.isInteger(config.turnSeconds) && (config.turnSeconds >= 60 && config.turnSeconds <= 600 || config.custom === true && config.turnSeconds === 0), 'Tempo turno non valido.');
   requireRule(config.difficulties.length === config.players - 1 && config.difficulties.every(d => ['facile', 'medio', 'difficile', 'survival', 'casuale'].includes(d)), 'Difficoltà non valida.');
   requireRule(config.antarctica===undefined||typeof config.antarctica==='boolean', 'Modalità non valida.');
+  requireRule(config.armyLimit===undefined||typeof config.armyLimit==='boolean', 'Limite carri non valido.');
   const {territories,continents,cards}=mapFor(config);
   requireRule(!config.endMode||['regular','countdown'].includes(config.endMode),'Fine partita non valida.');
   requireRule(config.countdownMinutes===undefined||[30,45,60].includes(config.countdownMinutes),'Durata Countdown non valida.');
@@ -98,6 +101,7 @@ export function createGame(config: GameConfig): GameState {
     version: 2,
     initialSeed: rng, seedLabel: config.seedLabel??String(rng), custom: config.custom===true, replay: [],
     manualReinforcement: config.manualReinforcement===true,
+    ...(config.armyLimit===false?{armyLimit:false}:{}),
     endMode: config.endMode??'regular',
     matchRemainingMs: (config.countdownMinutes??45)*60000,
     placementHistory: [],
@@ -252,7 +256,7 @@ function startTurn(s: GameState) {
   s.conquests = 0;
   s.pending = null;
   s.remainingMs = s.turnSeconds * 1000;
-  s.reinforcements = Math.min(130 - total(s, s.active), reinforcement(s, s.active));
+  s.reinforcements = Math.min(armyCap(s) - total(s, s.active), reinforcement(s, s.active));
   s.turnReinforcements=s.reinforcements;
   event(s, 'onTurnChanged', `${s.players[s.active].name}: giro ${s.round}, ${s.reinforcements} rinforzi.`);
   checkObjective(s);
@@ -314,7 +318,7 @@ function place(s: GameState, t: number, count: number) {
   requireRule(Number.isInteger(t) && s.board[t]?.owner === s.active, 'Scegli un tuo territorio.');
   requireRule(Number.isInteger(count) && count > 0, 'Numero di armate non valido.');
   const p = s.players[s.active];
-  requireRule(total(s, s.active) + count <= 130, 'Limite di 130 carri.');
+  requireRule(total(s, s.active) + count <= armyCap(s), 'Limite di 130 carri.');
   if (s.phase === 'SETUP_PLACEMENT') {
     requireRule(count <= Math.min(s.setupBatch, p.setupRemaining), 'Puoi piazzare solo le armate disponibili.');
     s.board[t].armies += count;
@@ -381,7 +385,7 @@ export function applyCommand(input: GameState, actor: number, command: Command):
         requireRule(value > 0, 'Tris non valido.');
         p.cards = p.cards.filter(c => !command.cards.includes(c));
         s.discard.push(...command.cards);
-        const added = Math.min(value, 130 - total(s, s.active) - s.reinforcements);
+        const added = Math.min(value, armyCap(s) - total(s, s.active) - s.reinforcements);
         s.reinforcements += added;
         s.turnReinforcements=(s.turnReinforcements??s.reinforcements-added)+added;
         event(s, 'onGameStateUpdate', `${p.name} cambia un tris: ${added} rinforzi${added < value ? ' (limite carri)' : ''}.`, {action: 'exchange', count: added});
@@ -537,7 +541,11 @@ export function advanceClock(input: GameState, delta: number): GameState {
   }
   return s;
 }
-export function project(s: GameState, viewer = 0): GameView {
+/**
+ * Public view for one player. `logTail` keeps only the latest events for the interface:
+ * bots still receive the full history. Finished games always carry the whole log (analysis).
+ */
+export function project(s: GameState, viewer = 0, logTail?: number): GameView {
   const {
     rng,
     aiRng,
@@ -547,11 +555,13 @@ export function project(s: GameState, viewer = 0): GameView {
     players,
     lastCommandId,
     botContexts,
-    placementHistory,scoreHistory,replay,analysis,
+    placementHistory,scoreHistory,replay,analysis,log,
     ...publicState
   } = s;
+  const events = logTail !== undefined && s.phase !== 'GAME_OVER' && log.length > logTail ? log.slice(-logTail) : log;
   return {
     ...structuredClone(publicState),
+    log: structuredClone(events),
     undoAvailable: s.active===viewer && s.phase==='REINFORCEMENT' && !!placementHistory?.length,
     scoreHistory: scoreHistory?.map(row=>({...row,points:row.points.map((n,i)=>i===viewer||s.phase==='GAME_OVER'?n:null)})),
     viewer,
@@ -604,6 +614,7 @@ export function assertState(s: GameState) {
   requireRule(s.endMode===undefined||['regular','countdown'].includes(s.endMode),'Fine partita salvata non valida.');
   requireRule(s.matchRemainingMs===undefined||(Number.isFinite(s.matchRemainingMs)&&s.matchRemainingMs>=0),'Countdown salvato non valido.');
   requireRule(s.manualReinforcement===undefined||typeof s.manualReinforcement==='boolean','Fase rinforzi salvata non valida.');
+  requireRule(s.armyLimit===undefined||s.armyLimit===false,'Limite carri salvato non valido.');
   requireRule(s.antarctica===undefined||typeof s.antarctica==='boolean', 'Modalità salvata non valida.');
   const {territories,cards}=mapFor({antarctica:s.antarctica===true});
   requireRule([1,2].includes(s.version) && s.board.length === territories.length, 'Salvataggio incompatibile.');
@@ -623,7 +634,7 @@ export function assertState(s: GameState) {
       s.board[m.from].owner===s.active && s.board[m.to].owner===s.active && s.board[m.to].armies>=m.min, 'Conquista pendente non valida.');
   }
   for (const p of s.players) {
-    requireRule(total(s, p.id) <= 130 && p.cards.length <= 7 && objectives[p.objective - 1], 'Limiti giocatore non validi.');
+    requireRule(total(s, p.id) <= armyCap(s) && p.cards.length <= 7 && objectives[p.objective - 1], 'Limiti giocatore non validi.');
     requireRule(p.eliminated === (owned(s, p.id).length === 0), 'Eliminazione incoerente.');
   }
   const all = [...s.deck, ...s.discard, ...s.players.flatMap(p => p.cards)];

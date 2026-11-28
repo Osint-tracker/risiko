@@ -1,6 +1,6 @@
 # Regole adottate
 
-Priorità: MHT allegato dall’utente, poi integrazioni concordate nel piano. La modalità implementata è Regular, single-player, 3/4/5 partecipanti. Non sono implementati Countdown, multiplayer o servizi ufficiali.
+Priorità: MHT allegato dall’utente, poi integrazioni concordate nel piano. Le modalità implementate sono Regular e Countdown (30, 45 o 60 minuti di tempo attivo, a fine tempo vale la classifica a punti), single-player, 3/4/5 partecipanti. Non sono implementati multiplayer o servizi ufficiali.
 
 ## Confermate dal MHT
 
@@ -18,7 +18,7 @@ Priorità: MHT allegato dall’utente, poi integrazioni concordate nel piano. La
 
 - 20 giri ordinari. Prima sdadata alla fine del turno dell’ultimo giocatore attivo del giro 20. La soglia resta 4 per quella rotazione completa; sale quando il turno torna all’ancora iniziale. Se l’ancora viene eliminata, il suo posto virtuale resta il riferimento.
 - 16 obiettivi distinti, da 86 punti; 100 punti al vincitore per RisiKo!. Spareggi: punti fuori obiettivo, poi ordine iniziale inverso.
-- Rinforzi `floor(territori/3)`, senza minimo di tre. Truppe e bonus sono limitati dalla riserva residua entro 130; l’eccedenza non è accumulata per turni successivi.
+- Rinforzi `floor(territori/3)`, senza minimo di tre. Truppe e bonus sono limitati dalla riserva residua entro 130; l’eccedenza non è accumulata per turni successivi. Il limite di 130 carri è attivo di default e si può togliere nella preparazione della partita («Limite di 130 carri»): senza limite rinforzi e tris si ricevono per intero.
 - Piazzamento iniziale a gruppi di tre. Distribuzione equa ottenuta con campionamento casuale condizionato al limite continentale; obiettivi senza reinserimento.
 - Attacco e difesa con massimo numero legale di dadi; vietata inferiorità di dadi dell’attaccante. Vietato attaccare l’ultimo territorio avversario nei giri 1–4.
 - Uno spostamento strategico, solo fra territori propri direttamente confinanti.
@@ -31,6 +31,6 @@ Priorità: MHT allegato dall’utente, poi integrazioni concordate nel piano. La
 
 Timer ordinario configurabile 60–600 secondi, default 180. Non si applica al setup. Background e pausa sospendono tempo e bot. Alla scadenza: rinforzi ai territori propri meno presidiati (parità per ID), minimo movimento obbligatorio post-conquista, nessun attacco o spostamento facoltativo, normale pesca e sdadata. Nessun tris automatico.
 
-La durata statistica è il tempo attivo; le partite abbandonate/sostituite non entrano nelle statistiche. Risultati registrati una sola volta per ID. Livello locale `1 + floor(XP/100)`; premi XP per posizione: 3 giocatori 50/25/10, 4 giocatori 70/50/25/10, 5 giocatori 90/70/50/25/10. Si tratta di una progressione locale.
+La durata statistica è il tempo attivo; le partite abbandonate/sostituite non entrano nelle statistiche. Risultati registrati una sola volta per ID. Livello locale `1 + floor(XP/500)`. Ogni partita non personalizzata vale 100 XP più il doppio dei punti obiettivo (al massimo 86 punti contati), più 100 XP per la vittoria e altri 50 se la vittoria arriva per RisiKo!. Si tratta di una progressione locale.
 
 Le regole fisiche relative ad arbitri, verbalizzazione delle azioni o sanzioni per mosse illegali sono sostituite dalla validazione del motore: un comando illegale non cambia la partita.

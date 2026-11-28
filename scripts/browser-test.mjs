@@ -31,8 +31,11 @@ try{
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4173')&&!r.url().startsWith('data:')&&!r.url().startsWith('blob:'))external.push(r.url());});
  async function setPacing(speed,filter='all'){
+  // Bot speed lives on the board: cycle the bolt button to the wanted pace.
+  const cycle=page.locator('[data-action="speed-cycle"]');
+  for(let i=0;i<3&&await cycle.getAttribute('data-speed-now')!==String(speed);i++)await cycle.click();
+  assert.equal(await cycle.getAttribute('data-speed-now'),String(speed));
   await page.locator('[data-action="game-menu"]').click();
-  await page.locator(`[data-speed="${speed}"]`).click();
   await page.locator('#animation-filter').selectOption(filter);
   await page.locator('[data-action="close"]').click();
  }
