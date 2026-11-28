@@ -582,3 +582,41 @@ test('Riepilogo turno: le frasi dei bot compaiono nel riepilogo e si possono spe
  assert.equal(f.worker.messages.filter(m=>m.type==='SUMMARY_ACK').length,acks+1);
  f.cleanup();
 });
+
+test('Attacco e spostamento: un tocco su un altro territorio cambia subito origine o pannello',async()=>{
+ const {territories}=await import('../src/data/mapGraph.ts');
+ const f=fixture();f.click({action:'new'});
+ const tap=(id:number)=>f.callbacks.keydown({key:'Enter',target:{closest:()=>({getAttribute:()=>String(id)})}});
+ const html=()=>f.root.innerHTML;
+ const selectedId=()=>html().match(/data-territory="(\d+)" class="territory[^"]*\bselected\b/)?.[1];
+ const s=createGame({players:3,name:'Test',difficulties:['medio','medio'],turnSeconds:180,seed:4});
+ s.phase='ATTACK';s.round=5;s.active=0;s.players.forEach(p=>p.setupRemaining=0);s.reinforcements=0;
+ // Two own neighbours (a, b) each touching enemies; everything else belongs to the bots.
+ const a=0,b=territories[a].neighbors[0];
+ s.board.forEach((c,i)=>{c.owner=i%2+1;c.armies=2;});
+ s.board[a]={owner:0,armies:5};s.board[b]={owner:0,armies:4};
+ const enemyOf=(id:number)=>territories[id].neighbors.find(n=>s.board[n].owner!==0)!;
+ f.worker.emit({type:'STATE',state:project(s)});
+ tap(a);assert.equal(selectedId(),String(a));
+ tap(enemyOf(a));assert.match(html(),/floating-panel/);
+ // Own territory while the attack panel is open: it becomes the new base at once.
+ tap(b);assert.equal(selectedId(),String(b));assert.doesNotMatch(html(),/floating-panel/);
+ tap(enemyOf(b));assert.match(html(),/floating-panel/);
+ // Another enemy reachable from the base re-aims the open panel.
+ const other=territories[b].neighbors.find(n=>s.board[n].owner!==0&&n!==enemyOf(b));
+ if(other!==undefined){tap(other);assert.match(html(),/floating-panel/);assert.equal(selectedId(),String(b));}
+ // Base tapped again: panel closes, then the base is released.
+ tap(b);assert.doesNotMatch(html(),/floating-panel/);assert.equal(selectedId(),String(b));
+ tap(b);assert.equal(selectedId(),undefined);
+ const m=structuredClone(s);m.phase='FORTIFY';m.revision++;
+ f.worker.emit({type:'STATE',state:project(m)});
+ tap(a);assert.equal(selectedId(),String(a));
+ tap(b);assert.match(html(),/move-panel/);
+ // The destination tapped again becomes the origin; tapping it once more releases it.
+ tap(b);assert.doesNotMatch(html(),/move-panel/);assert.equal(selectedId(),String(b));
+ tap(a);assert.match(html(),/move-panel/);
+ tap(enemyOf(a));assert.match(html(),/move-panel/);
+ tap(a);assert.doesNotMatch(html(),/move-panel/);assert.equal(selectedId(),String(a));
+ tap(a);assert.equal(selectedId(),undefined);
+ f.cleanup();
+});

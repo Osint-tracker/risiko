@@ -102,6 +102,7 @@ export function mountGame(root: HTMLElement): () => void {
   let placementCount = 1;
   let lastPresentedId = '';
   let dialogMarkup = '';
+  let dialogModal: string | null = null;
   let dialogExit: ReturnType<typeof setTimeout> | null = null;
   const consulting = () => ['cards','objective','game-menu','audio','rules','player-info','advice'].includes(modal??'');
   let panelKey = '';
@@ -337,7 +338,7 @@ export function mountGame(root: HTMLElement): () => void {
     if(markup===dialogMarkup)return;
     if(dialogExit){clearTimeout(dialogExit);dialogExit=null;}
     if(!markup && host.firstElementChild?.classList.contains('consultation') && !state?.paused && screen==='table'){
-      dialogMarkup='';
+      dialogMarkup='';dialogModal=null;
       const leaving=host.firstElementChild as HTMLElement;
       // Closing is logical immediately; the remaining 160ms are visual only.
       // Disable the backdrop AND its descendants, including keyboard focus.
@@ -348,13 +349,21 @@ export function mountGame(root: HTMLElement): () => void {
     }
     const hand=host.querySelector<HTMLElement>('.hand');
     const scroll=hand?.scrollTop??0;
+    // Same window still open (an option toggled, a help shown): keep the reader's place
+    // instead of jumping back to the top. Scroll containers precede their content, so
+    // their position in document order survives rows added further down.
+    const sameDialog=!!markup&&modal===dialogModal;
+    const scrolled=sameDialog?Array.from(host.querySelectorAll<HTMLElement>('*')).flatMap((el,i)=>el.scrollTop>0?[{i,tag:el.tagName,cls:el.getAttribute('class'),top:el.scrollTop}]:[]):[];
     const active=document.activeElement as HTMLElement | null;
     const focus=active&&host.contains(active)?active:null;
-    const card=focus?.dataset.card??focus?.dataset.removeCard, action=focus?.dataset.action;
-    host.innerHTML=markup;dialogMarkup=markup;decorateIcons(host);
+    const card=focus?.dataset.card??focus?.dataset.removeCard, action=focus?.dataset.action, pref=focus?.dataset.pref, prefHelp=focus?.dataset.prefInfo;
+    host.innerHTML=markup;dialogMarkup=markup;dialogModal=markup?modal:null;decorateIcons(host);
+    if(scrolled.length){const all=host.querySelectorAll<HTMLElement>('*');for(const s of scrolled){const el=all[s.i];if(el&&el.tagName===s.tag&&el.getAttribute('class')===s.cls)el.scrollTop=s.top;}}
     const newHand=host.querySelector<HTMLElement>('.hand');if(newHand)newHand.scrollTop=scroll;
     if(card!==undefined)host.querySelector<HTMLElement>(`.hand .territory-card[data-card="${card}"]`)?.focus({preventScroll:true});
     else if(action)host.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus({preventScroll:true});
+    else if(pref)host.querySelector<HTMLElement>(`[data-pref="${pref}"]`)?.focus({preventScroll:true});
+    else if(prefHelp)host.querySelector<HTMLElement>(`[data-pref-info="${prefHelp}"]`)?.focus({preventScroll:true});
   }
   function previewMove() {
     if(!state || presenting || modal!=='move' || selected===null || target===null)return;
@@ -416,7 +425,7 @@ export function mountGame(root: HTMLElement): () => void {
       refreshDialogs();
     }
     else {
-      dialogMarkup=presenting&&!consulting()?'':modalMarkup();
+      dialogMarkup=presenting&&!consulting()?'':modalMarkup();dialogModal=dialogMarkup?modal:null;
       root.innerHTML = `<div class="app-shell"><div id="scene">${sceneMarkup}</div><div id="dialogs">${dialogMarkup}</div><div id="effects" class="effects-layer"></div><div id="toast" role="status" class="toast"></div><div class="portrait-notice"><span>↻</span><h2>Ruota il dispositivo</h2><p>La tua strategia merita tutta la plancia.<br>Gioca in orizzontale.</p></div></div>`;
     }
     mapParts=root.querySelector('#world-map')?pendingParts:null;pendingParts=null;
@@ -470,7 +479,11 @@ export function mountGame(root: HTMLElement): () => void {
   }
   function inspectTerritory(id:number){if(!state||privacy)return;inspected=id;modal='inspect';render();}
   function onTerritory(id: number) {
-    if (!state || presenting || !humanTurn() || pendingCommand || modal) return;
+    if (!state || presenting || !humanTurn() || pendingCommand) return;
+    // The attack and move panels float beside the map: a tap on the map re-aims them
+    // instead of being ignored until the panel is closed.
+    const floating=modal==='combat'&&state.phase==='ATTACK'||modal==='move'&&state.phase==='FORTIFY';
+    if (modal && !floating) return;
     const cell = state.board[id];
     if (['SETUP_PLACEMENT', 'REINFORCEMENT'].includes(state.phase)) {
       if (cell.owner === state.viewer) command({
@@ -486,8 +499,13 @@ export function mountGame(root: HTMLElement): () => void {
     }
     if (state.phase === 'ATTACK') {
       if (cell.owner === state.viewer) {
-        selected = id;
+        // Another own territory becomes the new base right away. Tapping the base
+        // again closes its attack panel, or releases it when no panel is open.
+        if (selected === id && !floating) selected = null;
+        else selected = id;
         target = null;
+        if (floating) modal = null;
+        blitz = false;
         render();
       } else if (selected !== null && canAttack(state!, selected, id)) {
         target = id;
@@ -500,15 +518,19 @@ export function mountGame(root: HTMLElement): () => void {
         toast('Lo spostamento richiede due tuoi territori adiacenti.');
         return;
       }
-      if (selected !== null && selected !== id && moveBounds(state, selected, id).max >= 1) {
+      if (selected === id) {
+        // Tapping the origin again releases it.
+        selected = null;target = null;modal = null;
+      } else if (floating) {
+        // With a move already open, the tapped territory becomes the new origin
+        // (tapping the destination twice turns it into the origin).
+        selected = id;target = null;modal = null;
+      } else if (selected !== null && moveBounds(state, selected, id).max >= 1) {
         target = id;
         modal = 'move';
         moveCount = 1;
-        render();
-      } else {
-        selected = id;
-        render();
-      }
+      } else selected = id;
+      render();
     }
   }
   function setZoom(factor: number, deferred=false) {
@@ -917,7 +939,7 @@ export function mountGame(root: HTMLElement): () => void {
     if(data.type==='TURN_SUMMARY'){const voice:string[]=prefs.narration&&Array.isArray(data.voice)?data.voice:[];if(!data.lines.length&&!voice.length){send({type:'SUMMARY_ACK'});return;}turnSummary=data.lines;turnVoice=voice;if(screen==='table'&&!consulting()&&!state?.paused){modal='summary';render();}return;}
     if(data.type==='TUTORIAL_DONE'){tutorialDone=true;return;}
     if(data.type==='TUTORIAL_FINISHED'){screen='home';state=null;modal=null;send({type:'SLOTS'});render();toast('Tutorial completato');return;}
-    if(data.type==='PRIVACY'){cancelPresentation();privacy={player:data.player,name:data.name,color:data.color,token:data.token};state=null;modal=null;selected=null;target=null;cardSelection=[];dialogMarkup='';pendingCommand=false;render();return;}
+    if(data.type==='PRIVACY'){cancelPresentation();privacy={player:data.player,name:data.name,color:data.color,token:data.token};state=null;modal=null;selected=null;target=null;cardSelection=[];dialogMarkup='';dialogModal=null;pendingCommand=false;render();return;}
     if(data.type==='SLOTS'){slots=data.slots;if(resumeRequested&&slots.length===1){resumeRequested=false;openSavedSlot(slots[0].id);return;}resumeRequested=false;hasGame=slots.some(s=>s.phase!=='GAME_OVER');render();return;}
     if(data.type==='SLOTS_CHANGED'){send({type:'SLOTS'});return;}
     if(data.type==='PROFILES'){localProfiles=data.profiles;render();return;}

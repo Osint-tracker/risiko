@@ -286,6 +286,28 @@ try{
  // Select a seed with a conquest on the first roll, without mocking dice in the UI.
  for(let seed=1;seed<1000;seed++){s.rng=seed;if(applyCommand(s,0,{type:'ATTACK',from:0,to:1}).phase==='POST_CONQUEST_MOVE')break;}
  await loadFixture(s);await setPacing(1,'all');
+ // Toggling an option halfway down the game menu keeps the menu where it was.
+ await page.locator('[data-action="game-menu"]').click();
+ const scroller=await page.evaluate(()=>['#dialogs .modal','#dialogs .modal-backdrop'].find(sel=>{const el=document.querySelector(sel);return el&&el.scrollHeight>el.clientHeight+20&&getComputedStyle(el).overflowY!=='visible';}));
+ assert.ok(scroller,'Il menu partita deve scorrere a questa altezza');
+ const menuTop=()=>page.evaluate(sel=>document.querySelector(sel).scrollTop,scroller);
+ await page.evaluate(sel=>{const el=document.querySelector(sel);el.scrollTop=el.scrollHeight;},scroller);
+ const bottom=await menuTop();assert.ok(bottom>20);
+ const tapMenu=async selector=>{const b=await page.locator(selector).boundingBox();await page.mouse.click(b.x+b.width/2,b.y+b.height/2);};
+ for(const selector of ['[data-pref="advisor"]','[data-pref-info="borders"]','[data-pref-info="borders"]','[data-pref="advisor"]']){
+  await tapMenu(selector);await page.waitForTimeout(50);
+  assert.ok(Math.abs(await menuTop()-bottom)<=2,`Il menu non deve tornare in cima dopo ${selector}`);
+ }
+ assert.equal(await page.locator('[data-pref="advisor"]').isChecked(),false);
+ await page.locator('[data-action="close"]').click();
+ // Attack panel re-aims on a tap: another own territory becomes the base at once.
+ await clickTerritory(page,0);await clickTerritory(page,1);
+ await page.locator('.floating-panel').waitFor();
+ const ownOther=territories[0].neighbors.find(n=>s.board[n].owner===0);
+ if(ownOther!==undefined){
+  await clickTerritory(page,ownOther);await page.locator('.floating-panel').waitFor({state:'detached'});
+  assert.match(await page.locator(`[data-territory="${ownOther}"]`).getAttribute('class'),/\bselected\b/);
+ }
  await clickTerritory(page,0);await clickTerritory(page,1);
  await page.locator('.floating-panel').waitFor();assert.equal(await page.locator('.modal-backdrop').count(),0);
  const panel=await page.locator('.floating-panel').boundingBox();const rails=await readBoardLayout(page);
