@@ -151,12 +151,14 @@ test('table renders 42 territories, hidden objectives, timer and battle controls
     action: 'close'
   });
   const svg = f.root.innerHTML.match(/<svg id="world-map"[\s\S]*?<\/svg>/)![0];
-  const css = readFileSync('src/gui/styles.css', 'utf8');
+  const css = readFileSync('src/gui/styles.css', 'utf8').replace('/fonts/territory-condensed-bold.ttf',
+    'data:font/ttf;base64,' + readFileSync('public/fonts/territory-condensed-bold.ttf').toString('base64'));
   // Inspection copy only: the tracked docs stay untouched by test runs.
   mkdirSync('artifacts', {
     recursive: true
   });
-  writeFileSync('artifacts/board-preview.svg', svg.replace('class="world-map ', 'class="world-map reference-table ').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('<defs>', `<style>${css}</style><defs>`));
+  const preview = svg.replace('./art/territory-ink.png', 'data:image/png;base64,' + readFileSync('public/art/territory-ink.png').toString('base64'));
+  writeFileSync('artifacts/board-preview.svg', preview.replace('class="world-map ', 'class="world-map reference-table ').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('<defs>', `<style>${css}</style><defs>`));
   f.cleanup();
 });
 test('new game creates another slot without replacing the existing save', () => {

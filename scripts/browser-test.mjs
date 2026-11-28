@@ -165,13 +165,31 @@ try{
  for(const viewport of [{width:844,height:390},{width:932,height:430},{width:667,height:375}]){
   await page.setViewportSize(viewport);await page.waitForFunction(()=>document.querySelector('.map-stage')?.clientHeight>0);
   assertBoardLayout(await readBoardLayout(page));
+  const captions=page.locator('#world-map .territory-name');
+  assert.equal(await captions.count(),42);
+  assert.ok(await captions.evaluateAll(names=>names.every(el=>el.checkVisibility({visibilityProperty:true}))),
+    'Tutti i nomi stampati devono restare visibili sulla plancia');
   await page.screenshot({path:`${artifactDir}/atlas-board-${viewport.width}x${viewport.height}.png`});
  }
  await page.setViewportSize({width:844,height:390});
+ await page.evaluate(()=>document.fonts.ready);
+ const northWest=page.locator('[data-token="1"] .territory-name');
+ assert.deepEqual(await northWest.locator('tspan').allTextContents(),['TERRITORI DEL','NORD OVEST']);
+ const inks=await page.locator('.territory-name').evaluateAll(names=>names.map(el=>getComputedStyle(el).stroke));
+ assert.notEqual(inks[0],inks[3],'Anche nello stesso continente la tinta segue il territorio');
+ // The printed point size scales with the SVG. Glyph bounds also vary with font hinting.
+ const screenEm=()=>northWest.locator('tspan').first().evaluate(line=>{
+  const transform=line.getScreenCTM();
+  return parseFloat(getComputedStyle(line).fontSize)*Math.hypot(transform.c,transform.d);
+ });
+ const originalEm=await screenEm();
  const initialScale=await readMapScale(page);
  await page.locator('[data-action="zoom-in"]').click();
  await page.waitForFunction(before=>document.querySelector('#world-map')?.getAttribute('viewBox')!==before,initialScale.viewBox);
  const zoomedScale=await readMapScale(page);
+ const zoomedEm=await screenEm(), expectedScale=initialScale.viewWidth/zoomedScale.viewWidth;
+ assert.ok(expectedScale>1&&Math.abs(zoomedEm/originalEm-expectedScale)<.02,
+   `Scala del nome errata: ${originalEm}px → ${zoomedEm}px, zoom atteso ×${expectedScale}`);
  assert.ok(Math.abs(zoomedScale.tokenWidth/initialScale.tokenWidth-initialScale.viewWidth/zoomedScale.viewWidth)<.02,'I carri devono scalare nella stessa proporzione dei territori');
  await page.locator('[data-action="reset-map"]').click();
 
