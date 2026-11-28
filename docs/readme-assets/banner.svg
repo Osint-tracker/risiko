@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">RisiKo Offline</title>
+  <desc id="desc">Banner del progetto: titolo in caratteri dorati su un mare blu notte con reticolo cartografico e tre carri armati dei giocatori collegati da una rotta tratteggiata.</desc>
+  <defs>
+    <radialGradient id="sea" cx="62%" cy="45%" r="80%">
+      <stop offset="0" stop-color="#18424b"/>
+      <stop offset=".55" stop-color="#0d2633"/>
+      <stop offset="1" stop-color="#081722"/>
+    </radialGradient>
+    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
+      <path d="M64 0H0V64" fill="none" stroke="#c8a45a" stroke-width=".8" stroke-opacity=".10"/>
+      <circle cx="0" cy="0" r="1.5" fill="#c8a45a" fill-opacity=".22"/>
+    </pattern>
+    <!-- The in-game army model (src/gui/art.ts · tankModel), tinted with currentColor -->
+    <symbol id="tank" viewBox="0 0 50 36">
+      <ellipse cx="24" cy="31" rx="22" ry="5" fill="#000" opacity=".35"/>
+      <path d="M3 18L15 10L42 17L43 26L31 33L3 25Z" fill="#17202c"/>
+      <path d="M5 20L30 27L30 31L5 24ZM33 26L41 21L41 25L33 30Z" fill="#66717d"/>
+      <circle cx="9" cy="21" r="2.2" fill="#111827" stroke="#8a949b" stroke-width=".7"/>
+      <circle cx="16" cy="22.9" r="2.2" fill="#111827" stroke="#8a949b" stroke-width=".7"/>
+      <circle cx="23" cy="24.8" r="2.2" fill="#111827" stroke="#8a949b" stroke-width=".7"/>
+      <path d="M3 16L16 7L43 14L30 24L3 18Z" fill="currentColor"/>
+      <path d="M3 18L30 24L30 28L3 21ZM30 24L43 14L43 20L30 28Z" fill="currentColor"/>
+      <path d="M30 24L43 14L43 20L30 28Z" fill="#000" opacity=".28"/>
+      <path d="M12 13L21 7L33 11L24 18L12 16Z" fill="currentColor" stroke="#151b25" stroke-width=".6"/>
+      <path d="M12 13L24 18V21L12 16Z" fill="#000" opacity=".25"/>
+      <path d="M24 12L47 5L49 8L26 16Z" fill="currentColor" stroke="#1a2330" stroke-width=".8"/>
+      <path d="M16 11L22 8L29 10L23 12ZM7 16L16 10L18 11L10 17Z" fill="#fff" opacity=".36"/>
+      <path d="M28 12L47 6" stroke="#fff" opacity=".4" stroke-width="1.1"/>
+    </symbol>
+  </defs>
+
+  <rect width="1280" height="360" fill="url(#sea)"/>
+  <rect width="1280" height="360" fill="url(#grid)"/>
+
+  <!-- Engraved double frame -->
+  <g fill="none" stroke="#c8a45a">
+    <rect x="16" y="16" width="1248" height="328" rx="18" stroke-width="2" stroke-opacity=".75"/>
+    <rect x="25" y="25" width="1230" height="310" rx="12" stroke-width=".8" stroke-opacity=".45"/>
+  </g>
+
+  <!-- Title block -->
+  <g font-family="Cinzel, 'Trajan Pro', Georgia, 'Times New Roman', serif" text-anchor="start">
+    <text x="96" y="168" font-size="96" font-weight="700" letter-spacing="14" fill="#c8a45a">RISIKO</text>
+    <text x="100" y="214" font-size="22" font-weight="700" letter-spacing="15" fill="#f2e7d3">OFFLINE</text>
+  </g>
+  <line x1="100" y1="240" x2="520" y2="240" stroke="#c8a45a" stroke-opacity=".55" stroke-width="1.2"/>
+  <text x="100" y="276" font-family="'Source Sans 3', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21" fill="#c9d3d8">Strategia a turni contro i bot · sul telefono, senza rete</text>
+
+  <!-- Route between the three armies -->
+  <path d="M736 236C808 150 902 132 980 178S1110 238 1170 150" fill="none" stroke="#c8a45a" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 9" stroke-opacity=".8"/>
+  <g fill="#c8a45a">
+    <circle cx="736" cy="236" r="4"/>
+    <circle cx="980" cy="178" r="4"/>
+    <circle cx="1170" cy="150" r="4"/>
+  </g>
+
+  <!-- Armies: shape of the in-game tank, player colours -->
+  <use href="#tank" x="678" y="168" width="120" height="86" color="#2458ee"/>
+  <use href="#tank" x="922" y="110" width="120" height="86" color="#d91e34"/>
+  <use href="#tank" x="1112" y="82" width="120" height="86" color="#269459"/>
+  <g font-family="'Source Sans 3', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="700" font-size="20" text-anchor="middle">
+    <circle cx="790" cy="232" r="17" fill="#0b1f2e" stroke="#2458ee" stroke-width="3"/>
+    <text x="790" y="239" fill="#f2e7d3">7</text>
+    <circle cx="1034" cy="174" r="17" fill="#0b1f2e" stroke="#d91e34" stroke-width="3"/>
+    <text x="1034" y="181" fill="#f2e7d3">4</text>
+    <circle cx="1224" cy="146" r="17" fill="#0b1f2e" stroke="#269459" stroke-width="3"/>
+    <text x="1224" y="153" fill="#f2e7d3">5</text>
+  </g>
+
+  <!-- Small compass mark -->
+  <g transform="translate(1160 272)" fill="none" stroke="#c8a45a" stroke-opacity=".7">
+    <circle r="22" stroke-width="1.2"/>
+    <path d="M0-30L5-5L30 0L5 5L0 30L-5 5L-30 0L-5-5Z" fill="#c8a45a" fill-opacity=".35" stroke-width="1"/>
+  </g>
+</svg>
