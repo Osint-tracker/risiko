@@ -53,7 +53,7 @@ Le regole seguono la trascrizione del regolamento di riferimento e le integrazio
 **Turno**
 
 - Rinforzi pari a `floor(territori / 3)` più i bonus dei continenti: Nord America +5, Sud America +2, Europa +5, Africa +3, Asia +7, Oceania +2 (Antartide +2).
-- Al massimo 130 carri per giocatore.
+- Al massimo 130 carri per giocatore; il limite si può togliere in preparazione.
 - Attacco con fino a tre dadi per parte; il difensore vince i pareggi. Dopo una conquista si spostano almeno tanti carri quanti erano i dadi dell'ultimo attacco.
 - Nei giri 1–4 non si può attaccare l'ultimo territorio di un avversario.
 - Uno spostamento strategico finale tra territori propri confinanti.
@@ -80,7 +80,9 @@ Le regole seguono la trascrizione del regolamento di riferimento e le integrazio
 - Attacco singolo o **Blitz** con soglia di arresto, probabilità di conquista mostrata prima di attaccare.
 - Annullamento dell'ultimo piazzamento durante i rinforzi.
 - Vista dei punti obiettivo sulla plancia e carta obiettivo sempre consultabile.
-- Riepilogo del turno dei bot: conquiste, eliminazioni, bonus continentali presi o persi, territori che hai perso.
+- Riepilogo del turno dei bot: conquiste, eliminazioni, bonus continentali presi o persi, territori che hai perso, con un breve commento su cosa hanno fatto i bot (disattivabile).
+- Velocità dei bot **Normale**, **Veloce** o **Istantaneo** dal pulsante con le saette sulla plancia.
+- Aiuti facoltativi, spenti di default, nel menu partita: consigliere con le mosse di un bot Medio, quadro dei continenti nella carta obiettivo, confini a rischio durante i rinforzi. Ogni voce ha una (i) con la spiegazione.
 - Pausa automatica quando l'app va in background. Se vieni eliminato, i bot proseguono fino alla fine e puoi accelerarli.
 
 **Preparazione e contenuti**
@@ -88,7 +90,8 @@ Le regole seguono la trascrizione del regolamento di riferimento e le integrazio
 - Codice partita condivisibile (seme, giocatori e impostazioni) per rigiocare la stessa partita.
 - Scenari pronti ed **editor di scenari** con salvataggio ed esportazione.
 - Tutorial guidato.
-- Velocità dei bot **Normale**, **Veloce** o **Istantaneo** e filtro delle animazioni.
+- Velocità iniziale dei bot e filtro delle animazioni.
+- Le impostazioni scelte (giocatori, livelli, modalità, Antartide, limite di 130 carri, velocità, aiuti) restano per le partite successive.
 
 **Dopo la partita**
 
@@ -192,7 +195,7 @@ flowchart LR
 | `android`, `ios` | Progetti nativi Capacitor |
 | `tests`, `scripts` | Test `node:test`, prove nel browser con Playwright, benchmark dell'IA |
 
-Note: l'ingresso `index.html` monta l'app tramite un piccolo contenitore React (`src/react.ts`); il gioco vero e proprio non usa React. Ogni comando porta un ID univoco e la revisione dello stato, così non può essere applicato due volte.
+Note: l'ingresso `index.html` carica `src/main.ts`, che monta l'interfaccia senza framework. Ogni comando porta un ID univoco e la revisione dello stato, così non può essere applicato due volte.
 
 ## Sviluppo locale
 
