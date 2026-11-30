@@ -2,7 +2,7 @@ import {allTerritories as territories} from '../data/mapGraph.ts';
 import {effectDuration, sequenceScale} from '../engine/presentation.ts';
 import type {Transition, VisualEffect} from '../engine/presentation.ts';
 import {conquestOdds} from '../ai/BotAI.ts';
-import {armyBadge,tankModel,armyToken, counterFontSize, tankShape, cardFace, dieMarkup, escapeHtml} from './art.ts';
+import {armyBadge,tankModel, counterFontSize, tankShape, cardFace, dieMarkup, escapeHtml} from './art.ts';
 
 export function effectMarkup(e: VisualEffect, t: Transition) {
   const player = t.before.players[e.player];
@@ -12,7 +12,7 @@ export function effectMarkup(e: VisualEffect, t: Transition) {
   }
   if (e.kind === 'sdadata') return `<section class="fx-window sdadata-window" role="status"><header>SDADATA · ${escapeHtml(player.name)}</header><div class="dice-bowl">${e.dice.map((n,i)=>dieMarkup(n,player.color,i)).join('')}</div><p class="battle-comparison">${e.dice.join(' + ')} = ${e.dice.reduce((a,b)=>a+b,0)} · chiusura ≤ ${e.threshold}</p></section>`;
   if (e.kind === 'draw') return `<section class="card-reward" role="status"><h2>${e.player===t.before.viewer?'HAI RICEVUTO UNA CARTA':`${escapeHtml(player.name)} pesca una carta`}</h2><div class="reward-flight"><div class="reward-flip ${e.card===undefined?'hidden-card':''}"><div class="reward-back">${cardFace()}</div><div class="reward-front">${cardFace(e.card)}</div></div></div></section>`;
-  if (e.kind === 'exchange') return `<section class="exchange-effect" role="status"><h2>CAMBIO TRIS</h2><div class="exchange-cards">${(e.cards??[undefined,undefined,undefined]).map(c=>cardFace(c)).join('')}</div><div class="exchange-bonus">${armyToken(e.count,player.color)}<strong>+${e.count} rinforzi</strong></div></section>`;
+  if (e.kind === 'exchange') return '';
   return `<div class="map-effect-caption" role="status">${escapeHtml(player.name)} · ${e.kind==='place'?`${e.count>0?'+':''}${e.count} in ${escapeHtml(territories[e.to].name)}`:`${escapeHtml(territories[e.from].name)} → ${escapeHtml(territories[e.to].name)} · ${e.count} carri`}</div>`;
 }
 
@@ -126,12 +126,13 @@ export function playTransition(root: HTMLElement, t: Transition, finished: () =>
     clearMap();
     const e=t.effects[index];
     if(!e){host!.innerHTML='';finished();return;}
+    if(e.kind==='exchange'){onCue?.('trade');run(index+1);return;}
     const duration=(reduced?Math.min(450,effectDuration(e,t.speed)):effectDuration(e,t.speed))*sequenceScale(t);
     host!.style.setProperty('--effect-ms',`${duration}ms`);
     host!.className=`effects-layer effect-${e.kind} ${reduced?'reduced-effects':''}`;
     host!.innerHTML=effectMarkup(e,t);
     if(e.kind==='battle'||e.kind==='sdadata')onCue?.('dice');
-    if(e.kind==='draw')onCue?.('draw');if(e.kind==='exchange')onCue?.('trade');
+    if(e.kind==='draw')onCue?.('draw');
     const panel=host!.querySelector<HTMLElement>('[data-floating]');
     if(panel){positionPanel(root,panel,e.kind==='battle'?[e.from,e.to]:[]);bindPanelDrag(panel);}
     if('to' in e) {

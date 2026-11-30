@@ -1,5 +1,5 @@
 import {combatDock,moveDock} from './views/CombatDock.ts';
-import {cardsView} from './views/CardsView.ts';
+import {cardsView,strongestTris} from './views/CardsView.ts';
 import {boardMap,boardMapParts,joinMapParts,type BoardMapParts,type MapTargets} from './views/BoardMap.ts';
 import {patchElement} from './patchElement.ts';
 import {resolveMapPointers} from './mapPointer.ts';
@@ -353,7 +353,14 @@ export function mountGame(root: HTMLElement): () => void {
     const active=document.activeElement as HTMLElement | null;
     const focus=active&&host.contains(active)?active:null;
     const card=focus?.dataset.card??focus?.dataset.removeCard, action=focus?.dataset.action, pref=focus?.dataset.pref, prefHelp=focus?.dataset.prefInfo;
-    host.innerHTML=markup;dialogMarkup=markup;dialogModal=markup?modal:null;decorateIcons(host);
+    if(markup&&modal==='cards'&&host.querySelector('.cards-window')&&!host.firstElementChild?.classList.contains('dialog-leaving')){
+      // Keep the actual card buttons mounted so their lift animates and the hand retains its scroll.
+      const next=document.createElement('div');next.innerHTML=markup;
+      const help=host.querySelector('details');
+      if(help?.open)next.querySelector('details')?.setAttribute('open','');
+      patchElement(host.firstElementChild!,next.firstElementChild!);
+    }else host.innerHTML=markup;
+    dialogMarkup=markup;dialogModal=markup?modal:null;decorateIcons(host);
     if(scrolled.length){const all=host.querySelectorAll<HTMLElement>('*');for(const s of scrolled){const el=all[s.i];if(el&&el.tagName===s.tag&&el.getAttribute('class')===s.cls)el.scrollTop=s.top;}}
     const newHand=host.querySelector<HTMLElement>('.hand');if(newHand)newHand.scrollTop=scroll;
     if(card!==undefined)host.querySelector<HTMLElement>(`.hand .territory-card[data-card="${card}"]`)?.focus({preventScroll:true});
@@ -582,7 +589,7 @@ export function mountGame(root: HTMLElement): () => void {
     if (!el || el.hasAttribute('disabled')) return;
     if(privacy&&screen==='table'){if(el.dataset.action==='reveal')send({type:'REVEAL',player:privacy.player,token:privacy.token});return;}
     void sounds.unlock();
-    if(presenting && el.dataset.card===undefined && el.dataset.removeCard===undefined && el.dataset.speed===undefined && el.dataset.prefInfo===undefined && !['speed-cycle','game-menu','cards','objective','objective-map','objective-view','objective-widget','log','sound','close','pause','home','blitz','zoom-in','zoom-out','reset-map'].includes(el.dataset.action??''))return;
+    if(presenting && el.dataset.card===undefined && el.dataset.removeCard===undefined && el.dataset.speed===undefined && el.dataset.prefInfo===undefined && !['speed-cycle','game-menu','cards','best-tris','objective','objective-map','objective-view','objective-widget','log','sound','close','pause','home','blitz','zoom-in','zoom-out','reset-map'].includes(el.dataset.action??''))return;
     if(el.dataset.prefInfo){const key=el.dataset.prefInfo;if(prefInfo.has(key))prefInfo.delete(key);else prefInfo.add(key);render();return;}
     if(el.dataset.blitzStep){blitzStop=Math.max(2,Math.min(130,blitzStop+Number(el.dataset.blitzStep)));render();return;}
     if(el.dataset.placeCount){placementCount=Number(el.dataset.placeCount);render();return;}
@@ -668,6 +675,15 @@ export function mountGame(root: HTMLElement): () => void {
       case 'audio-test': void sounds.unlock().then(()=>{sounds.clash();if(!sounds.ready)toast('Tocca ancora Prova il clash per attivare l’audio.');});break;
       case 'policy-all': config.botPolicies=Array.from({length:5},()=>({...config.botPolicies![strategyBot]}));toast('Strategia applicata a tutti i bot');break;
       case 'policy-reset': config.botPolicies![strategyBot]=botPolicy({personality:config.botPolicies![strategyBot].personality});render();break;
+      case 'best-tris': {
+        if(!state||modal!=='cards'||pendingCommand)break;
+        const best=strongestTris(state);
+        if(best.length){
+          cardSelection=exchangeValue(state,state.viewer,cardSelection)===best[0].value?[]:[...best[Math.floor(Math.random()*best.length)].cards];
+          render();
+        }
+        break;
+      }
       case 'exchange-selected':
         if(state&&exchangeValue(state,state.viewer,cardSelection)>0)command({type:'EXCHANGE',cards:[...cardSelection]});
         break;

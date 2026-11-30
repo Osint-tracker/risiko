@@ -58,7 +58,7 @@ export function sequenceScale(t: Transition) {
   return Math.min(1,8000/Math.max(1,total));
 }
 export function effectDuration(e: VisualEffect, speed: number): number {
-  const base = {battle: 1800, place: 360, move: 520, exchange: 850, draw: 1600, sdadata: 1500}[e.kind];
+  const base = {battle: 1800, place: 360, move: 520, exchange: 0, draw: 1600, sdadata: 1500}[e.kind];
   return speed === 0 ? Math.min(base, e.kind === 'place' ? 80 : 320) : base / Math.max(1, speed);
 }
 /** One durable action at a time; watchdog prevents a lost UI from freezing play. */

@@ -170,19 +170,82 @@ h1,h2,h3,.section-heading h1,.objective-score,.portal-brand{font-family:Cinzel,G
 .water-names,.board-legend text{font:700 9px SourceSans,Arial,sans-serif;fill:#c2e1df;text-anchor:middle;letter-spacing:.7px}
 .board-legend text{text-anchor:start;font-size:9px;letter-spacing:0;paint-order:stroke;stroke:#21323c;stroke-width:1.7;fill:white}
 .cards-window.modal{width:min(550px,calc(100% - 14px));padding:12px 14px 16px;border:2px solid #d3e7e9;border-radius:13px;background:radial-gradient(ellipse at 40% 38%,#103947,#032534 76%);color:#f6faf8;text-align:center}
-.cards-window h2{font:900 26px/1.2 system-ui,sans-serif;padding:0 42px;margin:0}.cards-window .card-instructions{font:750 18px/1.22 system-ui,sans-serif;margin:8px 0 22px}
+.cards-window h2{font:900 26px/1.2 system-ui,sans-serif;padding:0 42px;margin:0}
 .cards-window .close-button,.card-guide summary{width:38px;height:38px;min-height:38px;border:2px solid #e5efed;border-radius:7px;display:grid;place-items:center;padding:0;color:#fff}
 .cards-window .close-button{background:#a73134;top:7px;right:8px}.card-guide{margin:0;border:0}.card-guide summary{position:absolute;left:8px;top:7px;background:#1b5970;font:800 26px SourceSans,sans-serif;list-style:none}.card-guide summary::-webkit-details-marker{display:none}.card-guide p{padding:12px 4px 0}
-.cards-window .hand{display:flex;align-items:center;justify-content:safe center;gap:8px;padding:8px 4px 13px;min-height:0;overflow-x:auto}
+.cards-window .hand{display:flex;align-items:center;justify-content:safe center;gap:10px;padding:32px 7px 9px;min-height:0;overflow-x:auto}
 .cards-window .territory-card{width:clamp(83px,20vw,110px);border:0;border-radius:6px}
 .card-face:not(.card-back):not(.card-jolly),.card-face.card-jolly{width:100%;height:auto;aspect-ratio:2/3;border:2px solid #dceae1;border-radius:7px;background:radial-gradient(ellipse,#188d90,#065257 48%,#032832 82%,#041c27);color:#fff;box-shadow:0 3px 6px #001c25;padding:7px;overflow:hidden}
 .card-face .card-symbol{align-self:flex-start;color:white}.card-face .card-symbol svg{width:26px;height:24px}.card-face .card-country{width:85%;min-height:0;margin:auto}.card-face .card-country path{stroke:#c5dbbd;stroke-width:1}
 .card-face:not(.card-jolly)>strong{font:700 13px SourceSans,sans-serif;text-transform:none;order:2;color:white}
 .card-face.card-jolly{display:grid;grid-template:repeat(3,minmax(0,1fr))/minmax(0,1fr);justify-content:stretch;align-items:stretch;gap:0;padding:0}.card-jolly .military-icon{height:80%;max-height:40px;width:43px}.card-jolly span{width:100%;display:grid;place-items:center;background:#408639;color:white}.card-jolly span:nth-child(2){background:#246da2}.card-jolly span:nth-child(3){background:#47494b}
-.cards-window .territory-card.chosen{outline:2px solid #b7e1ce;outline-offset:0;transform:translateY(-2px)}.hand.complete .territory-card:not(.chosen){filter:brightness(.57);transform:translateY(5px) rotate(-2deg)}
-.cards-window .tris-tray{border:0;display:flex;justify-content:center;gap:4px;padding:0}.cards-window .tris-slot{font-size:11px;min-height:26px;padding:2px 6px}.tris-slot svg{width:12px;height:12px}
-.cards-window .card-bonus{display:flex;flex-direction:column;gap:0;margin-top:9px}.card-bonus small{font:800 16px/1.2 system-ui,sans-serif;color:#eff7f2}.bonus-miniature{display:block;width:clamp(144px,24vw,185px);height:auto}.cards-window .trade-cards{width:auto;min-height:44px;background:linear-gradient(#686a6c,#393c40);border:2px solid #e4e6e2;color:white;font:800 15px SourceSans,sans-serif;text-transform:uppercase}.cards-window .trade-cards{gap:10px;padding:8px 18px;margin-top:10px;line-height:1.05}.trade-cards span{font-size:29px}.trade-cards b{font-weight:850;text-align:left}.cards-window .card-hint:empty{display:none}.card-owned-bonus{font-size:12px}
-@media(max-height:450px){.cards-window.modal{padding-block:7px}.cards-window .hand{padding-block:4px 7px}.cards-window .territory-card{width:76px}.cards-window .card-instructions{margin:2px 0 5px;font-size:15px}.cards-window .bonus-miniature{width:122px}.cards-window .card-bonus{margin:2px}.cards-window .trade-cards{margin:2px}.cards-window .card-hint{margin:3px}}
+.cards-window .territory-card{
+ position:relative;transform-origin:50% 100%;outline:0;
+ transition:transform 230ms cubic-bezier(.19,.9,.28,1.12),filter 180ms,opacity 180ms,box-shadow 180ms;
+}
+.cards-window .territory-card.chosen{
+ z-index:1;transform:translateY(-12px) scale(1.035);
+ box-shadow:0 0 0 2px #ffda83,0 6px 10px #0008;
+}
+
+.cards-window .territory-card.chosen .card-face{border-color:#ffde91}
+.cards-window .hand.selecting .territory-card:not(.chosen){filter:grayscale(.78) brightness(.74);opacity:.82}
+.cards-window .territory-card:focus-visible{outline:2px solid white;outline-offset:3px}
+.cards-window .selection-bar{
+ display:grid;grid-template-columns:56px minmax(0,1fr) 56px;align-items:center;min-height:40px;
+}
+.cards-window .tris-tray{grid-column:2;min-width:0;border:0;display:flex;justify-content:center;flex-wrap:wrap;gap:5px;padding:0}
+.cards-window .auto-tris{
+ grid-column:3;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;width:56px;min-height:44px;padding:3px 1px;
+ border:1px solid #bea15f;border-radius:8px;color:#ffe2a1;background:#153640;
+ box-shadow:inset 0 1px #ffffff16;transition:background-color .16s,color .16s,box-shadow .16s;
+}
+.cards-window .auto-tris .ui-icon{width:20px;height:20px}
+.cards-window .auto-tris span{font:700 11px/1.1 SourceSans,sans-serif;white-space:nowrap}
+.cards-window .auto-tris[aria-checked=true]{border-color:#ffe3a1;color:#392b17;background:#e7c273;box-shadow:inset 0 1px #fff0c4,0 0 7px #edc56840}
+.cards-window .auto-tris:focus-visible{outline:2px solid #fff5d2;outline-offset:2px}
+.cards-window .auto-tris:disabled{opacity:.45}
+.cards-window .tris-slot{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;border:1px solid;border-radius:6px;font:700 14px/1.05 SourceSans,sans-serif}
+.cards-window .tris-slot{
+ max-width:100%;min-width:0;padding:4px 7px;color:#392b17;border-color:#dcb775;
+ background:linear-gradient(#f6e7c0,#e2cf9f);
+}
+.tris-slot span{overflow-wrap:anywhere}.tris-slot .ui-icon{width:13px;height:13px;flex:none}
+.cards-window .exchange-footer{display:flex;flex-direction:column;align-items:center;gap:5px;padding:4px 0 0}
+.cards-window .card-bonus{display:flex;flex-direction:column;gap:2px;margin:0}
+.card-bonus small{font:750 12px/1.2 SourceSans,sans-serif;letter-spacing:.06em;color:#e2eeec}
+.bonus-miniature{display:block;width:145px;height:auto}
+.cards-window .trade-cards{
+ display:inline-flex;align-items:center;gap:9px;padding:7px 16px;min-height:44px;
+ border:1px solid #a5b6bc;border-radius:8px;color:#eef1f0;background:linear-gradient(#52646c,#344850);
+ font:800 15px/1.04 SourceSans,sans-serif;text-transform:uppercase;
+ transition:background-color .18s,box-shadow .18s;
+}
+.cards-window .trade-cards:disabled{opacity:.7}
+.cards-window .trade-cards:enabled{background:linear-gradient(#ffe7a3,#edc568 53%,#d8a442);border-color:#ffdfa0;color:#33240b;box-shadow:inset 0 1px #ffefca,0 2px 6px #001b2480}
+.trade-cards span{font-size:24px}.trade-cards b{text-align:left}
+.cards-window .card-hint:empty{display:none}.cards-window .card-owned-bonus,.cards-window .card-hint{font-size:12px;margin:4px 0 0}
+@media(max-height:450px){
+ .cards-window.modal{padding-block:8px}.cards-window h2{font-size:21px}
+
+ .cards-window .hand{padding-block:24px 4px}
+ .cards-window .territory-card{width:clamp(60px,19dvh,84px)}
+ .cards-window .tris-slot{min-height:29px}
+ .cards-window .bonus-miniature{width:100px}
+ .cards-window .exchange-footer{gap:3px;padding-top:0}
+ .cards-window .exchange-footer .card-owned-bonus{margin:0}
+}
+@media(max-height:350px) and (orientation:landscape){
+
+ .cards-window.modal{max-height:calc(100dvh - 8px);padding-block:4px}
+ .cards-window h2{font-size:19px}
+ .cards-window .territory-card{width:58px}
+ .cards-window .bonus-miniature{width:84px}
+ .cards-window .hand{padding-block:19px 0}
+ .cards-window .exchange-footer{gap:2px}
+}
+
+@media(prefers-reduced-motion:reduce){.cards-window .territory-card{transition:none}.cards-window .territory-card.chosen:nth-child(n){transform:translateY(-4px)}}
 /* Velocità dei bot sulla plancia: una, due o tre saette nello stile dei controlli accanto. */
 .speed-cycle .speed-bolts{display:inline-flex;align-items:center;justify-content:center}
 .speed-cycle .speed-bolts .ui-icon{width:15px;height:15px;margin:0 -2.5px}

@@ -247,6 +247,23 @@ test('carte militari selezionabili: invia solo il tris scelto e mostra il bonus'
  assert.equal((f.root.innerHTML.match(/aria-pressed="true"/g)??[]).length,3);
  f.click({action:'exchange-selected'});assert.deepEqual(f.worker.messages.at(-1).command,{type:'EXCHANGE',cards:[0,3,6]});f.cleanup();
 });
+test('Miglior tris sceglie il massimo inclusi i territori, gestisce la parità e aspetta la conferma',t=>{
+ const f=fixture();f.click({action:'new'});
+ try{
+  const s=createGame({players:3,name:'Test',difficulties:['medio','medio'],turnSeconds:180,seed:3});
+  s.active=0;s.phase='TRIS_EXCHANGE';s.players[0].cards=[0,3,6,42];s.board[0].owner=0;s.board[3].owner=1;s.board[6].owner=1;
+  f.worker.emit({type:'STATE',state:project(s)});f.click({action:'cards'});
+  const rng=t.mock.method(Math,'random',()=>0);
+  const chosen=()=>[...f.root.innerHTML.matchAll(/data-card="(\d+)" aria-pressed="true"/g)].map(m=>Number(m[1]));
+  const previous=f.worker.messages.length;
+  f.click({action:'best-tris'});assert.deepEqual(chosen(),[0,3,42]);
+  f.click({action:'best-tris'});assert.deepEqual(chosen(),[]);
+  rng.mock.mockImplementation(()=>.999);
+  f.click({action:'best-tris'});assert.deepEqual(chosen(),[0,6,42]);
+  assert.equal(f.worker.messages.length,previous);assert.match(f.root.innerHTML,/Bonus: 14 armate/);
+  f.click({action:'exchange-selected'});assert.deepEqual(f.worker.messages.at(-1).command,{type:'EXCHANGE',cards:[0,6,42]});
+ }finally{f.cleanup();}
+});
 test('spostamento obbligatorio usa finestra flottante senza oscurare la plancia',()=>{
  const f=fixture();f.click({action:'new'});const s=createGame({players:3,name:'Test',difficulties:['medio','medio'],turnSeconds:180,seed:3});s.active=0;s.phase='POST_CONQUEST_MOVE';s.round=5;s.pending={from:0,to:1,min:3};s.board[0]={owner:0,armies:8};s.board[1]={owner:0,armies:0};
  f.worker.emit({type:'STATE',state:project(s)});assert.match(f.root.innerHTML,/floating-panel/);assert.match(f.root.innerHTML,/aria-modal="false"/);assert.doesNotMatch(f.root.innerHTML,/class="modal-backdrop"/);f.cleanup();

@@ -51,7 +51,7 @@ test('scambio: solo le proprie carte vengono trasmesse nella presentazione',()=>
  for(const actor of [0,1]){
   const s=active();s.active=actor;s.phase='TRIS_EXCHANGE';hand(s,actor,[0,3,6]);
   const n=applyCommand(s,actor,{type:'EXCHANGE',cards:[0,3,6]}),t=makeTransition(s,n)!,e=t.effects[0];
-  assert.equal(e.kind,'exchange');if(e.kind==='exchange'){assert.equal('cards'in e,actor===0);assert.equal(e.count,n.reinforcements-s.reinforcements);}
+  assert.equal(e.kind,'exchange');assert.equal(effectDuration(e,1),0);assert.equal(effectMarkup(e,t),'');if(e.kind==='exchange'){assert.equal('cards'in e,actor===0);assert.equal(e.count,n.reinforcements-s.reinforcements);}
  }
 });
 test('fortificazione, pesca e sdadata mantengono ordine e risultati',()=>{
