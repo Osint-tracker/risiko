@@ -29,15 +29,30 @@ export function territoryName(t:Territory,landColor:string){
  return `<text class="territory-name" aria-label="${escapeHtml(t.name)}" fill="${letter}" stroke="${outline}" style="--letter:${letter};--outline:${outline};--land-ink:${escapeHtml(landColor)}">${spans.join('')}</text>`;
 }
 
+// The grain is one pre-tiled image (scripts/make-board-grain.mjs), drawn once per
+// territory through a clip of its outline. A <pattern> fill looks the same but
+// Chrome re-rasterizes its tile for every territory on every frame of pan, zoom
+// or animation, which made the printed board stutter.
+export function grainClips(territories:readonly Territory[]){
+ return `<defs>${territories.map(t=>`<clipPath id="grain-${t.id}"><path d="${t.path}"/></clipPath>`).join('')}</defs>`;
+}
+export function grain(t:Territory){
+ return `<g class="printed-grain" clip-path="url(#grain-${t.id})" pointer-events="none"><use href="#land-grain-map"/></g>`;
+}
+// The triangle texture fades with the depth of the sea. It used to be a 12×10
+// tile behind a full-board luminance mask (two offscreen layers on every
+// repaint); a tile as tall as the board carries the same fade in the fill
+// itself (gray luminance #aaa/black/#444/white → opacity .667/0/.267/1).
+const triangleRows=(height:number)=>Math.ceil(height/10);
+const triangleColumn=(height:number)=>Array.from({length:triangleRows(height)},(_,k)=>`M1 ${2+10*k}l3 5 3-5zm6 6 2-4 2 4z`).join('');
 export function ocean(height:number){
  return `<defs>
  <linearGradient id="ocean" x2="0%" y2="100%"><stop stop-color="#171f29"/><stop offset=".37" stop-color="#053445"/><stop offset=".57" stop-color="#087d91"/><stop offset=".8" stop-color="#074556"/><stop offset="1" stop-color="#101e2b"/></linearGradient>
  <pattern id="ocean-grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#c2edf0" opacity=".14"/></pattern>
- <pattern id="triangles" width="12" height="10" patternUnits="userSpaceOnUse"><path d="m1 2 3 5 3-5zm6 6 2-4 2 4z" fill="#40bbd4" opacity=".22"/></pattern>
- <linearGradient id="fade" x2="0%" y2="100%"><stop stop-color="#aaa"/><stop offset=".45" stop-color="black"/><stop offset=".68" stop-color="#444"/><stop offset="1" stop-color="white"/></linearGradient>
- <mask id="ocean-pattern"><rect width="1240" height="${height}" fill="url(#fade)"/></mask>
- <pattern id="land-grain" width="384" height="384" patternUnits="userSpaceOnUse"><image width="384" height="384" href="./art/territory-ink.png"/></pattern>
- </defs><rect x="-4000" y="-4000" width="9200" height="9200" fill="#101e2b"/><rect width="1240" height="${height}" fill="url(#ocean)"/><rect width="1240" height="${height}" fill="url(#triangles)" mask="url(#ocean-pattern)"/><rect width="1240" height="${height}" fill="url(#ocean-grid)"/>
+ <linearGradient id="triangle-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${height}"><stop stop-color="#40bbd4" stop-opacity=".6667"/><stop offset=".45" stop-color="#40bbd4" stop-opacity="0"/><stop offset=".68" stop-color="#40bbd4" stop-opacity=".2667"/><stop offset="1" stop-color="#40bbd4"/></linearGradient>
+ <pattern id="triangles" width="12" height="${triangleRows(height)*10}" patternUnits="userSpaceOnUse"><path d="${triangleColumn(height)}" fill="url(#triangle-fade)" opacity=".22"/></pattern>
+ <image id="land-grain-map" x="192" y="48" width="864" height="752" href="./art/territory-ink-map.png"/>
+ </defs><rect x="-4000" y="-4000" width="9200" height="9200" fill="#101e2b"/><rect width="1240" height="${height}" fill="url(#ocean)"/><rect width="1240" height="${height}" fill="url(#triangles)"/><rect width="1240" height="${height}" fill="url(#ocean-grid)"/>
  <g aria-hidden="true" class="water-names" pointer-events="none"><text x="475" y="335">OCEANO ATLANTICO</text><text x="811" y="468">OCEANO INDIANO</text><text x="1015" y="359">PACIFICO</text></g>`;
 }
 export function legend(continents:readonly {id:string;name:string;bonus:number}[],territories:readonly Territory[]){

@@ -64,9 +64,9 @@ css=css.replace(/url\(['"]?\/fonts\/([^'"\)]+)['"]?\)/g,(_,file)=>`url(data:font
 // App runtime normally computes this using DOM measurements, unavailable here.
 css+='\n.floating-panel.move-panel{right:80px;top:90px;left:auto}.portrait-notice{display:none!important}';
 const mascot='data:image/png;base64,'+readFileSync('public/mascot.png').toString('base64');
-const ink='data:image/png;base64,'+readFileSync('public/art/territory-ink.png').toString('base64');
+const ink='data:image/png;base64,'+readFileSync('public/art/territory-ink-map.png').toString('base64');
 const head=`<!doctype html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>`;
-for(const s of screens){s.markup=s.markup.replaceAll('./mascot.png',mascot).replaceAll('./art/territory-ink.png',ink);s.file=s.id+'.html';writeFileSync(resolve(out,s.file),head+s.markup+'<script>document.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{const t=document.querySelector("#toast");if(t){t.textContent="Anteprima statica: apri il gioco per interagire";t.classList.add("visible");setTimeout(()=>t.classList.remove("visible"),1500);}}));</script></body></html>');}
+for(const s of screens){s.markup=s.markup.replaceAll('./mascot.png',mascot).replaceAll('./art/territory-ink-map.png',ink);s.file=s.id+'.html';writeFileSync(resolve(out,s.file),head+s.markup+'<script>document.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{const t=document.querySelector("#toast");if(t){t.textContent="Anteprima statica: apri il gioco per interagire";t.classList.add("visible");setTimeout(()=>t.classList.remove("visible"),1500);}}));</script></body></html>');}
 // One self-contained overview: shared CSS/assets, actual view markup per iframe.
 // Keep image payload only once and inject it into previews at runtime.
 const data=screens.map(s=>({...s,markup:s.markup.replaceAll(mascot,'__MASCOT__').replaceAll(ink,'__INK__')}));
