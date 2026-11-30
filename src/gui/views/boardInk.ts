@@ -1,5 +1,6 @@
 import type {ContinentId,Territory} from '../../data/mapGraph.ts';
 import {escapeHtml,territoryColors} from '../art.ts';
+import {grainRect} from './grainRects.ts';
 
 // Short, centred lines follow the printed board, including its Italian place names.
 const printedLines: Record<string, readonly string[]> = {
@@ -29,15 +30,18 @@ export function territoryName(t:Territory,landColor:string){
  return `<text class="territory-name" aria-label="${escapeHtml(t.name)}" fill="${letter}" stroke="${outline}" style="--letter:${letter};--outline:${outline};--land-ink:${escapeHtml(landColor)}">${spans.join('')}</text>`;
 }
 
-// The grain is one pre-tiled image (scripts/make-board-grain.mjs), drawn once per
-// territory through a clip of its outline. A <pattern> fill looks the same but
-// Chrome re-rasterizes its tile for every territory on every frame of pan, zoom
-// or animation, which made the printed board stutter.
+// The grain is a plain image per territory (scripts/make-board-grain.mjs), cut
+// to the territory's own bounds and clipped to its outline. A <pattern> fill
+// looks the same but Chrome re-rasterizes its tile for every territory on every
+// frame of pan, zoom or animation, which made the printed board stutter. The
+// image must not outgrow the territory: its bounds are the group's focus ring
+// and tap highlight.
 export function grainClips(territories:readonly Territory[]){
  return `<defs>${territories.map(t=>`<clipPath id="grain-${t.id}"><path d="${t.path}"/></clipPath>`).join('')}</defs>`;
 }
 export function grain(t:Territory){
- return `<g class="printed-grain" clip-path="url(#grain-${t.id})" pointer-events="none"><use href="#land-grain-map"/></g>`;
+ const r=grainRect(t.path);
+ return `<g class="printed-grain" clip-path="url(#grain-${t.id})" pointer-events="none"><image x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" href="./art/grain/${t.id}.png"/></g>`;
 }
 // The triangle texture fades with the depth of the sea. It used to be a 12×10
 // tile behind a full-board luminance mask (two offscreen layers on every
@@ -51,7 +55,6 @@ export function ocean(height:number){
  <pattern id="ocean-grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#c2edf0" opacity=".14"/></pattern>
  <linearGradient id="triangle-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${height}"><stop stop-color="#40bbd4" stop-opacity=".6667"/><stop offset=".45" stop-color="#40bbd4" stop-opacity="0"/><stop offset=".68" stop-color="#40bbd4" stop-opacity=".2667"/><stop offset="1" stop-color="#40bbd4"/></linearGradient>
  <pattern id="triangles" width="12" height="${triangleRows(height)*10}" patternUnits="userSpaceOnUse"><path d="${triangleColumn(height)}" fill="url(#triangle-fade)" opacity=".22"/></pattern>
- <image id="land-grain-map" x="192" y="48" width="864" height="752" href="./art/territory-ink-map.png"/>
  </defs><rect x="-4000" y="-4000" width="9200" height="9200" fill="#101e2b"/><rect width="1240" height="${height}" fill="url(#ocean)"/><rect width="1240" height="${height}" fill="url(#triangles)"/><rect width="1240" height="${height}" fill="url(#ocean-grid)"/>
  <g aria-hidden="true" class="water-names" pointer-events="none"><text x="475" y="335">OCEANO ATLANTICO</text><text x="811" y="468">OCEANO INDIANO</text><text x="1015" y="359">PACIFICO</text></g>`;
 }

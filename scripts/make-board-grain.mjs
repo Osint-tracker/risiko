@@ -1,14 +1,13 @@
-// Builds public/art/territory-ink-map.png: the printed-board grain tile
-// (public/art/territory-ink.png, 576 px = 384 map units) repeated over the area
-// the territories cover, so the board paints it as one image instead of a
-// pattern that Chrome re-rasterizes for every territory on every frame.
-// The tiling is exact: each output pixel is a copy of a tile pixel, with the
-// same phase as <pattern patternUnits="userSpaceOnUse" width="384"> at (0,0).
-import {readFileSync,writeFileSync} from 'node:fs';
+// Builds public/art/grain/<territory>.png: the printed-board grain tile
+// (public/art/territory-ink.png, 576 px = 384 map units, tiled from the origin)
+// cut to each territory's bounds (src/gui/views/grainRects.ts). The board draws
+// these plain images clipped to the outlines instead of a <pattern>, which
+// Chrome re-rasterizes for every territory on every frame. Every output pixel is
+// a copy of a tile pixel with the same phase the pattern had.
+import {readFileSync,writeFileSync,mkdirSync,readdirSync,rmSync} from 'node:fs';
 import {inflateSync,deflateSync,crc32} from 'node:zlib';
-
-export const GRAIN_MAP={x:192,y:48,width:864,height:752};
-const PX_PER_UNIT=1.5,TILE=576;
+import {grainRect,GRAIN_TILE_PX} from '../src/gui/views/grainRects.ts';
+import {mapFor} from '../src/data/mapGraph.ts';
 
 export function readGray(path){
   const d=readFileSync(path);let i=8,w=0,h=0;const idat=[];
@@ -35,19 +34,24 @@ function chunk(type,body){
   const crc=Buffer.alloc(4);crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4),body]))>>>0,0);
   return Buffer.concat([head,body,crc]);
 }
-export function buildGrainMap(tilePath='public/art/territory-ink.png'){
-  const tile=readGray(tilePath);
-  if(tile.w!==TILE||tile.h!==TILE)throw Error('Dimensioni della trama inattese');
-  const W=GRAIN_MAP.width*PX_PER_UNIT,H=GRAIN_MAP.height*PX_PER_UNIT,ox=GRAIN_MAP.x*PX_PER_UNIT,oy=GRAIN_MAP.y*PX_PER_UNIT;
-  const raw=Buffer.alloc(H*(W+1));
-  for(let y=0;y<H;y++){
-    const src=((oy+y)%TILE)*TILE;raw[y*(W+1)]=0;
-    for(let x=0;x<W;x++)raw[y*(W+1)+1+x]=tile.px[src+(ox+x)%TILE];
-  }
-  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(W,0);ihdr.writeUInt32BE(H,4);ihdr[8]=8;ihdr[9]=0;
+function encodeGray(w,h,pixel){
+  const raw=Buffer.alloc(h*(w+1));
+  for(let y=0;y<h;y++){raw[y*(w+1)]=0;for(let x=0;x<w;x++)raw[y*(w+1)+1+x]=pixel(x,y);}
+  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,0);ihdr.writeUInt32BE(h,4);ihdr[8]=8;ihdr[9]=0;
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(raw,{level:9})),chunk('IEND',Buffer.alloc(0))]);
 }
+export function grainTerritories(){return mapFor({antarctica:true}).territories;}
+export function buildGrain(tilePath='public/art/territory-ink.png'){
+  const tile=readGray(tilePath);
+  if(tile.w!==GRAIN_TILE_PX||tile.h!==GRAIN_TILE_PX)throw Error('Dimensioni della trama inattese');
+  return grainTerritories().map(t=>{
+    const r=grainRect(t.path);
+    return {id:t.id,png:encodeGray(r.pw,r.ph,(x,y)=>tile.px[((r.py+y)%GRAIN_TILE_PX)*GRAIN_TILE_PX+(r.px+x)%GRAIN_TILE_PX])};
+  });
+}
 if(import.meta.url===`file://${process.argv[1]}`){
-  writeFileSync('public/art/territory-ink-map.png',buildGrainMap());
-  console.log('public/art/territory-ink-map.png aggiornato');
+  const dir='public/art/grain';
+  rmSync(dir,{recursive:true,force:true});mkdirSync(dir,{recursive:true});
+  for(const {id,png} of buildGrain())writeFileSync(`${dir}/${id}.png`,png);
+  console.log(`${readdirSync(dir).length} trame scritte in ${dir}`);
 }

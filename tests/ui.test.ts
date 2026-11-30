@@ -157,7 +157,7 @@ test('table renders 42 territories, hidden objectives, timer and battle controls
   mkdirSync('artifacts', {
     recursive: true
   });
-  const preview = svg.replace('./art/territory-ink-map.png', 'data:image/png;base64,' + readFileSync('public/art/territory-ink-map.png').toString('base64'));
+  const preview = svg.replace(/\.\/art\/grain\/(\d+)\.png/g, (_m: string, id: string) => 'data:image/png;base64,' + readFileSync(`public/art/grain/${id}.png`).toString('base64'));
   writeFileSync('artifacts/board-preview.svg', preview.replace('class="world-map ', 'class="world-map reference-table ').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace('<defs>', `<style>${css}</style><defs>`));
   f.cleanup();
 });
